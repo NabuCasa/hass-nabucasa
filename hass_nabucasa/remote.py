@@ -458,6 +458,7 @@ class RemoteUI:
 
         self._info_loaded.set()
 
+        # Checks for certificate validity and matching custom domains and create repairs
         await self._certificate_renewal_status(use_ari=False)
 
         if not self._acme.is_valid_certificate:
