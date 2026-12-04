@@ -63,7 +63,7 @@ test = [
     "types_atomicwrites==1.4.5.1",
     "types_pyOpenSSL==24.1.0.20240722",
     "types-requests==2.33.0.20261030",
-    "xmltodict==1.0.4",
+    "xmltodict==1.0.5",
     "syrupy==7.0.3",
     "tomli==2.5.0",
 ]
