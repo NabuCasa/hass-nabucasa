@@ -65,6 +65,11 @@ class CloudClient(ABC):
         """Return true if we want start a remote connection."""
 
     @property
+    @abstractmethod
+    def language(self) -> str:
+        """Return the language of the instance."""
+
+    @property
     def remote_ssl_peer_certificate(self) -> str | None:
         """Return CA file to verify remote client certificates against, if any."""
         return None
@@ -149,3 +154,19 @@ class CloudClient(ABC):
     @abstractmethod
     async def async_delete_repair_issue(self, identifier: str) -> None:
         """Delete a repair issue."""
+
+    @abstractmethod
+    async def async_reboot_host(self) -> dict[str, Any]:
+        """Reboot the host.
+
+        Return the outcome to report to the cloud.
+        """
+
+    @abstractmethod
+    async def async_update_core(self, *, backup: bool) -> dict[str, Any]:
+        """Refresh the available updates and update Core to the latest version.
+
+        Create a backup first when backup is set.
+
+        Return the outcome to report to the cloud.
+        """

@@ -71,6 +71,7 @@ class MockClient(CloudClient):
         self._cloudhooks = {}
         self._aiohttp_runner = Mock()
         self.prop_remote_autostart = True
+        self.prop_language = "en"
         self.prop_remote_ssl_peer_certificate = None
 
         self.mock_user = []
@@ -213,6 +214,19 @@ class MockClient(CloudClient):
         )
         if issue is not None:
             self.mock_repairs.remove(issue)
+
+    @property
+    def language(self) -> str:
+        """Return the language of the instance."""
+        return self.prop_language
+
+    async def async_reboot_host(self) -> dict[str, Any]:
+        """Reboot the host."""
+        return {}
+
+    async def async_update_core(self, *, backup: bool) -> dict[str, Any]:
+        """Refresh the available updates and update Core to the latest version."""
+        return {}
 
 
 class MockAcme:

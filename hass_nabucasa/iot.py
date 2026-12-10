@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from . import Cloud, _ClientT
 
 HANDLERS = Registry()
+REPAIR_CLOUD_MESSAGE = "cloud_message"
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -197,7 +198,10 @@ async def async_handle_google_actions(
 
 
 @HANDLERS.register("cloud")
-async def async_handle_cloud(cloud: Cloud[_ClientT], payload: dict[str, Any]) -> None:
+async def async_handle_cloud(
+    cloud: Cloud[_ClientT],
+    payload: dict[str, Any],
+) -> dict[str, Any] | None:
     """Handle an incoming IoT message for cloud component."""
     action = payload["action"]
 
@@ -228,8 +232,30 @@ async def async_handle_cloud(cloud: Cloud[_ClientT], payload: dict[str, Any]) ->
             payload["title"],
             payload["message"],
         )
+    elif action == "connect_remote":
+        # A refused or disconnected remote connection is not retried, so the
+        # cloud asks for a new attempt.
+        if cloud.client.remote_autostart:
+            await cloud.remote.connect()
+    elif action == "create_repair_issue":
+        # The top-level title and body are the fallback for languages without
+        # a translation.
+        text = payload.get("translations", {}).get(cloud.client.language, payload)
+        await cloud.client.async_create_repair_issue(
+            identifier=payload["identifier"],
+            translation_key=REPAIR_CLOUD_MESSAGE,
+            placeholders={"title": text["title"], "body": text["body"]},
+        )
+    elif action == "delete_repair_issue":
+        await cloud.client.async_delete_repair_issue(payload["identifier"])
+    elif action == "update_core":
+        return await cloud.client.async_update_core(backup=payload.get("backup", True))
+    elif action == "reboot_host":
+        return await cloud.client.async_reboot_host()
     else:
         _LOGGER.warning("Received unknown cloud action: %s", action)
+
+    return None
 
 
 @HANDLERS.register("remote_sni")

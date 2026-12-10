@@ -330,6 +330,106 @@ async def test_handling_core_messages_remote_disconnect(cloud_mock_iot):
     assert len(cloud_mock_iot.remote.disconnect.mock_calls) == 1
 
 
+@pytest.mark.parametrize(
+    ("remote_autostart", "connect_calls"),
+    [(True, 1), (False, 0)],
+)
+async def test_handling_core_messages_connect_remote(
+    cloud_mock_iot, remote_autostart, connect_calls
+):
+    """Test connecting remote only when the user has remote access enabled."""
+    cloud_mock_iot.remote.connect = AsyncMock()
+    cloud_mock_iot.client.prop_remote_autostart = remote_autostart
+
+    await iot.async_handle_cloud(
+        cloud_mock_iot,
+        {"action": "connect_remote"},
+    )
+    assert len(cloud_mock_iot.remote.connect.mock_calls) == connect_calls
+
+
+@pytest.mark.parametrize(
+    ("language", "title", "body"),
+    [
+        ("en", "Update Home Assistant", "This version is insecure."),
+        ("nl", "Werk Home Assistant bij", "Deze versie is onveilig."),
+        ("de", "Update Home Assistant", "This version is insecure."),
+    ],
+)
+async def test_handling_core_messages_create_repair_issue(
+    cloud_mock_iot, language, title, body
+):
+    """Test creating a repair issue with the text from the cloud."""
+    cloud_mock_iot.client.async_create_repair_issue = AsyncMock()
+    cloud_mock_iot.client.prop_language = language
+
+    await iot.async_handle_cloud(
+        cloud_mock_iot,
+        {
+            "action": "create_repair_issue",
+            "identifier": "insecure_version",
+            "title": "Update Home Assistant",
+            "body": "This version is insecure.",
+            "translations": {
+                "nl": {
+                    "title": "Werk Home Assistant bij",
+                    "body": "Deze versie is onveilig.",
+                },
+            },
+        },
+    )
+    cloud_mock_iot.client.async_create_repair_issue.assert_awaited_once_with(
+        identifier="insecure_version",
+        translation_key="cloud_message",
+        placeholders={"title": title, "body": body},
+    )
+
+
+async def test_handling_core_messages_delete_repair_issue(cloud_mock_iot):
+    """Test deleting a repair issue."""
+    cloud_mock_iot.client.async_delete_repair_issue = AsyncMock()
+
+    await iot.async_handle_cloud(
+        cloud_mock_iot,
+        {"action": "delete_repair_issue", "identifier": "insecure_version"},
+    )
+    cloud_mock_iot.client.async_delete_repair_issue.assert_awaited_once_with(
+        "insecure_version"
+    )
+
+
+async def test_handling_core_messages_reboot_host(cloud_mock_iot):
+    """Test handling the reboot host message."""
+    cloud_mock_iot.client.async_reboot_host = AsyncMock(
+        return_value={"result": "requested"}
+    )
+
+    response = await iot.async_handle_cloud(
+        cloud_mock_iot,
+        {"action": "reboot_host"},
+    )
+    assert len(cloud_mock_iot.client.async_reboot_host.mock_calls) == 1
+    assert response == {"result": "requested"}
+
+
+@pytest.mark.parametrize(
+    ("payload", "backup"),
+    [({}, True), ({"backup": True}, True), ({"backup": False}, False)],
+)
+async def test_handling_core_messages_update_core(cloud_mock_iot, payload, backup):
+    """Test handling the update core message."""
+    cloud_mock_iot.client.async_update_core = AsyncMock(
+        return_value={"result": "updating"}
+    )
+
+    response = await iot.async_handle_cloud(
+        cloud_mock_iot,
+        {"action": "update_core", **payload},
+    )
+    cloud_mock_iot.client.async_update_core.assert_awaited_once_with(backup=backup)
+    assert response == {"result": "updating"}
+
+
 async def test_handling_core_messages_evaluate_remote_security(cloud_mock_iot):
     """Test handling core messages."""
     cloud_mock_iot.remote.connect = AsyncMock()
