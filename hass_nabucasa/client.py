@@ -65,11 +65,6 @@ class CloudClient(ABC):
         """Return true if we want start a remote connection."""
 
     @property
-    @abstractmethod
-    def language(self) -> str:
-        """Return the language of the instance."""
-
-    @property
     def remote_ssl_peer_certificate(self) -> str | None:
         """Return CA file to verify remote client certificates against, if any."""
         return None

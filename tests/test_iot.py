@@ -348,20 +348,9 @@ async def test_handling_core_messages_connect_remote(
     assert len(cloud_mock_iot.remote.connect.mock_calls) == connect_calls
 
 
-@pytest.mark.parametrize(
-    ("language", "title", "body"),
-    [
-        ("en", "Update Home Assistant", "This version is insecure."),
-        ("nl", "Werk Home Assistant bij", "Deze versie is onveilig."),
-        ("de", "Update Home Assistant", "This version is insecure."),
-    ],
-)
-async def test_handling_core_messages_create_repair_issue(
-    cloud_mock_iot, language, title, body
-):
+async def test_handling_core_messages_create_repair_issue(cloud_mock_iot):
     """Test creating a repair issue with the text from the cloud."""
     cloud_mock_iot.client.async_create_repair_issue = AsyncMock()
-    cloud_mock_iot.client.prop_language = language
 
     await iot.async_handle_cloud(
         cloud_mock_iot,
@@ -370,18 +359,15 @@ async def test_handling_core_messages_create_repair_issue(
             "identifier": "insecure_version",
             "title": "Update Home Assistant",
             "body": "This version is insecure.",
-            "translations": {
-                "nl": {
-                    "title": "Werk Home Assistant bij",
-                    "body": "Deze versie is onveilig.",
-                },
-            },
         },
     )
     cloud_mock_iot.client.async_create_repair_issue.assert_awaited_once_with(
         identifier="insecure_version",
         translation_key="cloud_message",
-        placeholders={"title": title, "body": body},
+        placeholders={
+            "title": "Update Home Assistant",
+            "body": "This version is insecure.",
+        },
     )
 
 

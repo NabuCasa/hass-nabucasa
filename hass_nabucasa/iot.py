@@ -238,13 +238,10 @@ async def async_handle_cloud(
         if cloud.client.remote_autostart:
             await cloud.remote.connect()
     elif action == "create_repair_issue":
-        # The top-level title and body are the fallback for languages without
-        # a translation.
-        text = payload.get("translations", {}).get(cloud.client.language, payload)
         await cloud.client.async_create_repair_issue(
             identifier=payload["identifier"],
             translation_key=REPAIR_CLOUD_MESSAGE,
-            placeholders={"title": text["title"], "body": text["body"]},
+            placeholders={"title": payload["title"], "body": payload["body"]},
         )
     elif action == "delete_repair_issue":
         await cloud.client.async_delete_repair_issue(payload["identifier"])
