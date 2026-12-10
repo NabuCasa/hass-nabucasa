@@ -298,6 +298,29 @@ class RemoteUI:
             _LOGGER.debug("Unable to prepare a certificate for the backend: %s", err)
             return False
 
+    async def _reload_certificate(self) -> bool:
+        """Serve the current certificate without restarting the tunnel.
+
+        New connections use the new certificate while open ones are kept.
+        Recreate the backend if the certificate can't be loaded into the running
+        tunnel. Return True if the certificate is in use.
+        """
+        if self._snitun is None:
+            return await self._recreate_backend()
+
+        try:
+            context = await self._create_context()
+        except RemoteClientCertificateError:
+            await self._report_client_certificate_error()
+            raise
+        except OSError as err:
+            _LOGGER.warning("Unable to reload the certificate: %s", err)
+            return await self._recreate_backend()
+
+        self._snitun.update_ssl_context(context)
+        _LOGGER.debug("Reloaded the certificate")
+        return True
+
     def _generate_acme_handler(
         self,
         *,
@@ -492,6 +515,18 @@ class RemoteUI:
         await self._acme.hardening_files()
         self._update_certificate_status(CertificateStatus.READY)
 
+    async def _report_client_certificate_error(self) -> None:
+        """Report that the client certificate authority can't be loaded."""
+        self._update_certificate_status(CertificateStatus.SSL_CLIENT_CONTEXT_ERROR)
+        await self.cloud.client.async_create_repair_issue(
+            identifier=REPAIR_CLIENT_CERTIFICATE_ERROR,
+            translation_key=REPAIR_CLIENT_CERTIFICATE_ERROR,
+            placeholders={
+                "ca_file": str(self.cloud.client.remote_ssl_peer_certificate)
+            },
+            severity="error",
+        )
+
     async def _start_tunnel(self) -> bool:
         """Start the SniTun tunnel with the current certificate."""
         if TYPE_CHECKING:
@@ -507,15 +542,7 @@ class RemoteUI:
         try:
             context = await self._create_context()
         except RemoteClientCertificateError:
-            self._update_certificate_status(CertificateStatus.SSL_CLIENT_CONTEXT_ERROR)
-            await self.cloud.client.async_create_repair_issue(
-                identifier=REPAIR_CLIENT_CERTIFICATE_ERROR,
-                translation_key=REPAIR_CLIENT_CERTIFICATE_ERROR,
-                placeholders={
-                    "ca_file": str(self.cloud.client.remote_ssl_peer_certificate)
-                },
-                severity="error",
-            )
+            await self._report_client_certificate_error()
             raise
         except (SSLError, FileNotFoundError) as err:
             should_reset = isinstance(err, FileNotFoundError) or (
@@ -789,7 +816,7 @@ class RemoteUI:
                     )
                     await self._acme.issue_certificate()
                     self._update_certificate_status(CertificateStatus.RENEWAL_LOADED)
-                    if await self._recreate_backend():
+                    if await self._reload_certificate():
                         self._update_certificate_status(CertificateStatus.READY)
                 except AcmeJWSVerificationError as err:
                     _LOGGER.warning(

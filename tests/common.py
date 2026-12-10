@@ -6,6 +6,7 @@ import asyncio
 from datetime import timedelta
 import json
 from pathlib import Path
+from ssl import SSLContext
 import threading
 from typing import Any, Literal
 from unittest.mock import Mock
@@ -325,6 +326,7 @@ class MockSnitun:
         self.connect_kwargs = None
         self.init_kwarg = None
         self.wait_task = asyncio.Event()
+        self.ssl_contexts: list[SSLContext] = []
 
         self.start_access_list = None
 
@@ -369,6 +371,10 @@ class MockSnitun:
         """Disconnect snitun."""
         self.wait_task.set()
         self.call_disconnect = True
+
+    def update_ssl_context(self, context: SSLContext) -> None:
+        """Use a new SSL context for new connections."""
+        self.ssl_contexts.append(context)
 
     def __call__(self, *args, **kwarg) -> MockSnitun:
         """Init."""
