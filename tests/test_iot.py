@@ -351,6 +351,7 @@ async def test_handling_core_messages_connect_remote(
 async def test_handling_core_messages_create_repair_issue(cloud_mock_iot):
     """Test creating a repair issue with the text from the cloud."""
     cloud_mock_iot.client.async_create_repair_issue = AsyncMock()
+    cloud_mock_iot.client.prop_remote_autostart = True
 
     await iot.async_handle_cloud(
         cloud_mock_iot,
@@ -369,6 +370,25 @@ async def test_handling_core_messages_create_repair_issue(cloud_mock_iot):
             "body": "This version is insecure.",
         },
     )
+
+
+async def test_handling_core_messages_create_repair_issue_remote_disabled(
+    cloud_mock_iot,
+):
+    """Test that no repair issue is created when remote access is turned off."""
+    cloud_mock_iot.client.async_create_repair_issue = AsyncMock()
+    cloud_mock_iot.client.prop_remote_autostart = False
+
+    await iot.async_handle_cloud(
+        cloud_mock_iot,
+        {
+            "action": "create_repair_issue",
+            "identifier": "insecure_version",
+            "title": "Update Home Assistant",
+            "body": "This version is insecure.",
+        },
+    )
+    cloud_mock_iot.client.async_create_repair_issue.assert_not_awaited()
 
 
 async def test_handling_core_messages_delete_repair_issue(cloud_mock_iot):
