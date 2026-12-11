@@ -214,6 +214,14 @@ class MockClient(CloudClient):
         if issue is not None:
             self.mock_repairs.remove(issue)
 
+    async def async_reboot_host(self) -> dict[str, Any]:
+        """Reboot the host."""
+        return {}
+
+    async def async_update_core(self, *, backup: bool) -> dict[str, Any]:
+        """Refresh the available updates and update Core to the latest version."""
+        return {}
+
 
 class MockAcme:
     """Mock AcmeHandler."""

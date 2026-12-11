@@ -149,3 +149,19 @@ class CloudClient(ABC):
     @abstractmethod
     async def async_delete_repair_issue(self, identifier: str) -> None:
         """Delete a repair issue."""
+
+    @abstractmethod
+    async def async_reboot_host(self) -> dict[str, Any]:
+        """Reboot the host.
+
+        Return the outcome to report to the cloud.
+        """
+
+    @abstractmethod
+    async def async_update_core(self, *, backup: bool) -> dict[str, Any]:
+        """Refresh the available updates and update Core to the latest version.
+
+        Create a backup first when backup is set.
+
+        Return the outcome to report to the cloud.
+        """
