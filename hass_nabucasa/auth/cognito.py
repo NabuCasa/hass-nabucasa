@@ -354,7 +354,7 @@ class CognitoAuth:
 
                 self.cloud.client.user_message(
                     "cloud_subscription_expired",
-                    "Home Assistant Cloud",
+                    "Home Assistant Link",
                     MESSAGE_AUTH_FAIL,
                 )
 
