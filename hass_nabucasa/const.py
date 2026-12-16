@@ -55,12 +55,12 @@ DEFAULT_VALUES: dict[str, dict[str, str]] = {
 }
 
 MESSAGE_EXPIRATION = """
-It looks like your Home Assistant Cloud subscription has expired. Please check
+It looks like your Home Assistant Link subscription has expired. Please check
 your [account page](/config/cloud/account) to continue using the service.
 """
 
 MESSAGE_AUTH_FAIL = """
-You have been logged out of Home Assistant Cloud because we have been unable
+You have been logged out of Home Assistant Link because we have been unable
 to verify your credentials. Please [log in](/config/cloud) again to continue
 using the service.
 """
@@ -68,7 +68,7 @@ using the service.
 MESSAGE_REMOTE_READY = """
 Your remote access is now available.
 You can manage your connectivity on the
-[Cloud panel](/config/cloud) or with our [portal](https://account.nabucasa.com/).
+[Home Assistant Link page](/config/cloud) or with our [portal](https://account.nabucasa.com/).
 """
 
 MESSAGE_REMOTE_SETUP = """

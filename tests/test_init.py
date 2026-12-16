@@ -193,7 +193,7 @@ async def test_initialize_loads_invalid_info(
     assert cloud_client.mock_user
     assert cloud_client.mock_user[0] == (
         "load_auth_data",
-        "Home Assistant Cloud error",
+        "Home Assistant Link error",
         (
             "Unable to load authentication from .cloud/production_auth.json. "
             "[Please login again](/config/cloud)"
