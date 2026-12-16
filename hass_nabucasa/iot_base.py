@@ -197,7 +197,7 @@ class BaseIoT:
             self._logger.debug("Cloud subscription expired, cancelling connection")
             self.cloud.client.user_message(
                 "cloud_subscription_expired",
-                "Home Assistant Cloud",
+                "Home Assistant Link",
                 MESSAGE_EXPIRATION,
             )
             self.close_requested = True

@@ -733,7 +733,7 @@ class Cloud(Generic[_ClientT]):
                 self.client.loop.call_soon_threadsafe(
                     self.client.user_message,
                     "load_auth_data",
-                    "Home Assistant Cloud error",
+                    "Home Assistant Link error",
                     f"Unable to load authentication from {path}. "
                     "[Please login again](/config/cloud)",
                 )
