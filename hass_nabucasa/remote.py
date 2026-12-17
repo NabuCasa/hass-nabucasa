@@ -499,7 +499,7 @@ class RemoteUI:
                     )
                 self.cloud.client.user_message(
                     "cloud_remote_acme",
-                    "Home Assistant Cloud",
+                    "Home Assistant Link",
                     const.MESSAGE_REMOTE_SETUP,
                 )
                 self._update_certificate_status(CertificateStatus.INITIAL_CERT_ERROR)
@@ -507,7 +507,7 @@ class RemoteUI:
 
             self.cloud.client.user_message(
                 "cloud_remote_acme",
-                "Home Assistant Cloud",
+                "Home Assistant Link",
                 const.MESSAGE_REMOTE_READY,
             )
 
@@ -551,7 +551,7 @@ class RemoteUI:
             if should_reset:
                 self.cloud.client.user_message(
                     "cloud_remote_acme",
-                    "Home Assistant Cloud",
+                    "Home Assistant Link",
                     const.MESSAGE_LOAD_CERTIFICATE_FAILURE,
                 )
                 await self._recreate_acme(
@@ -703,7 +703,7 @@ class RemoteUI:
         except RemoteInsecureVersion:
             self.cloud.client.user_message(
                 "connect_remote_insecure",
-                "Home Assistant Cloud error",
+                "Home Assistant Link error",
                 "Remote connection is disabled because this Home Assistant instance "
                 "is marked as insecure. For more information and to enable it again, "
                 "visit the [Nabu Casa Account page](https://account.nabucasa.com).",
