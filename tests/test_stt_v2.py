@@ -456,6 +456,57 @@ async def test_process_stt_reconnects_after_failure(stt: SpeechToTextV2) -> None
     await stt.disconnect()
 
 
+async def test_process_stt_times_out_after_audio_ended(
+    stt: SpeechToTextV2, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Test that a session without a terminal response fails and reconnects."""
+    monkeypatch.setattr("hass_nabucasa.stt_v2.STOP_SESSION_RESPONSE_TIMEOUT", 0.01)
+    stalled_websocket = MockWebSocket([])
+    connect_returns(
+        stt,
+        stalled_websocket,
+        MockWebSocket(
+            [
+                text_message(
+                    {"type": "session_ended", "reason": "finished", "transcript": "B"}
+                )
+            ]
+        ),
+    )
+
+    with pytest.raises(
+        SpeechToTextV2ConnectionError,
+        match="Timed out waiting for response after the audio ended",
+    ):
+        await stt.process_stt(
+            stream=audio_stream(b"\x01\x02"),
+            language="en-US",
+            audio_format="wav",
+            codec="pcm",
+            bit_rate=16,
+            sample_rate=16000,
+            channel=1,
+        )
+
+    assert stalled_websocket.sent_json[1] == {"type": "stop_session"}
+    assert stalled_websocket.closed is True
+
+    response = await stt.process_stt(
+        stream=audio_stream(b"\x01\x02"),
+        language="en-US",
+        audio_format="wav",
+        codec="pcm",
+        bit_rate=16,
+        sample_rate=16000,
+        channel=1,
+    )
+
+    assert response.text == "B"
+    assert stt.cloud.websession.ws_connect.call_count == 2
+
+    await stt.disconnect()
+
+
 async def test_connect_uses_cloud_token(stt: SpeechToTextV2) -> None:
     """Test that the connection is authorized with a refreshed Cognito token."""
     connect_returns(stt, MockWebSocket())
@@ -465,6 +516,7 @@ async def test_connect_uses_cloud_token(stt: SpeechToTextV2) -> None:
     call = stt.cloud.websession.ws_connect.call_args
     assert call.args[0] == "wss://stt-proxy.example.com/websocket"
     assert call.kwargs["headers"]["Authorization"] == f"Bearer {stt.cloud.id_token}"
+    assert call.kwargs["heartbeat"] == 60
     stt.cloud.auth.async_check_token.assert_awaited_once()
 
     await stt.disconnect()
