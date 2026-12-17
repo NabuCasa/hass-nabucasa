@@ -21,10 +21,13 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-HEARTBEAT_INTERVAL = 300
+HEARTBEAT_INTERVAL = 60
 
 # Max time to wait for a terminal session response (partial messages may precede it).
 RECEIVE_TERMINAL_RESPONSE_TIMEOUT = 600
+
+# Max time to wait for the response once all audio has been sent.
+STOP_SESSION_RESPONSE_TIMEOUT = 15
 
 STT_V2_LANGUAGES = [
     "af",
@@ -352,7 +355,13 @@ class SpeechToTextV2:
         if not receive_task.done():
             await self._ws.send_json({"type": "stop_session"})
 
-        return await receive_task
+        try:
+            async with asyncio.timeout(STOP_SESSION_RESPONSE_TIMEOUT):
+                return await receive_task
+        except TimeoutError as err:
+            raise SpeechToTextV2ConnectionError(
+                "Timed out waiting for response after the audio ended"
+            ) from err
 
     @staticmethod
     async def _dispose_receive_task(receive_task: asyncio.Task[dict[str, Any]]) -> None:
