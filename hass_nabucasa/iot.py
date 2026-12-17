@@ -286,6 +286,11 @@ async def async_handle_remote_sni(
     payload: dict[str, Any],  # noqa: ARG001
 ) -> dict[str, Any]:
     """Handle remote UI requests for cloud."""
+    if not cloud.client.remote_autostart:
+        _LOGGER.warning(
+            "Turning remote access on, as requested remotely through"
+            " Home Assistant Link"
+        )
     await cloud.client.async_cloud_connect_update(True)
     return {"server": cloud.remote.snitun_server}
 

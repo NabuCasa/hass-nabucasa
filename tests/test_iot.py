@@ -8,6 +8,7 @@ from aiohttp import WSMsgType
 import pytest
 
 from hass_nabucasa import iot, iot_base
+from hass_nabucasa.client import RemoteActivationNotAllowed
 
 
 @pytest.fixture
@@ -238,14 +239,39 @@ async def test_handler_system(cloud_mock):
     assert resp == {"test": 5}
 
 
-async def test_handler_remote_sni(cloud_mock):
-    """Test handler Webhook."""
+@pytest.mark.parametrize(
+    ("remote_autostart", "warned"),
+    [(False, True), (True, False)],
+)
+async def test_handler_remote_sni(cloud_mock, caplog, remote_autostart, warned):
+    """Test handler Webhook, warning when it turns remote access on."""
+    cloud_mock.client.prop_remote_autostart = remote_autostart
     assert not cloud_mock.client.pref_should_connect
     cloud_mock.remote.snitun_server = "1.1.1.1"
     resp = await iot.async_handle_remote_sni(cloud_mock, {"ip_address": "8.8.8.8"})
 
     assert cloud_mock.client.pref_should_connect
     assert resp == {"server": "1.1.1.1"}
+    assert (
+        "Turning remote access on, as requested remotely through Home Assistant Link"
+        in caplog.text
+    ) is warned
+
+
+async def test_handler_remote_sni_not_allowed(cloud_mock, caplog):
+    """Test the request is logged even when remote activation is refused."""
+    cloud_mock.client.prop_remote_autostart = False
+    cloud_mock.client.async_cloud_connect_update = AsyncMock(
+        side_effect=RemoteActivationNotAllowed
+    )
+
+    with pytest.raises(RemoteActivationNotAllowed):
+        await iot.async_handle_remote_sni(cloud_mock, {"ip_address": "8.8.8.8"})
+
+    assert (
+        "Turning remote access on, as requested remotely through Home Assistant Link"
+        in caplog.text
+    )
 
 
 async def test_handler_remote_sni_action(cloud_mock):
