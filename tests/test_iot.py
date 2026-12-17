@@ -1,6 +1,7 @@
 """Test the cloud.iot module."""
 
 import asyncio
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, Mock, call, patch
 
 from aiohttp import WSMsgType
@@ -451,3 +452,45 @@ async def test_handling_core_messages_evaluate_remote_security(cloud_mock_iot):
     assert cloud_mock_iot.remote.disconnect.call_count == 1
     assert cloud_mock_iot.remote.disconnect.call_args == call(clear_snitun_token=True)
     assert cloud_mock_iot.remote.connect.call_count == 1
+
+
+async def test_handling_core_messages_evaluate_remote_security_remote_off(
+    cloud_mock_iot,
+):
+    """Test the remote security evaluation does not turn remote access on."""
+    cloud_mock_iot.client.prop_remote_autostart = False
+    cloud_mock_iot.remote.connect = AsyncMock()
+    cloud_mock_iot.remote.disconnect = AsyncMock()
+
+    with patch("hass_nabucasa.iot.random.randint", return_value=0):
+        await iot.async_handle_cloud(
+            cloud_mock_iot,
+            {"action": "evaluate_remote_security"},
+        )
+        await asyncio.sleep(0.1)
+
+    cloud_mock_iot.remote.disconnect.assert_not_called()
+    cloud_mock_iot.remote.connect.assert_not_called()
+
+
+async def test_handling_core_messages_evaluate_remote_security_turned_off(
+    cloud_mock_iot,
+):
+    """Test the reconnect is skipped when remote access is turned off meanwhile."""
+    cloud_mock_iot.client.prop_remote_autostart = True
+    cloud_mock_iot.remote.connect = AsyncMock()
+
+    async def turn_off_remote(**kwargs: Any) -> None:
+        cloud_mock_iot.client.prop_remote_autostart = False
+
+    cloud_mock_iot.remote.disconnect = AsyncMock(side_effect=turn_off_remote)
+
+    with patch("hass_nabucasa.iot.random.randint", return_value=0):
+        await iot.async_handle_cloud(
+            cloud_mock_iot,
+            {"action": "evaluate_remote_security"},
+        )
+        await asyncio.sleep(0.1)
+
+    cloud_mock_iot.remote.disconnect.assert_awaited_once_with(clear_snitun_token=True)
+    cloud_mock_iot.remote.connect.assert_not_called()

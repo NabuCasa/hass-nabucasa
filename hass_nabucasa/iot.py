@@ -221,10 +221,13 @@ async def async_handle_cloud(
             """Reconnect after a random timeout."""
             await asyncio.sleep(random.randint(60, 7200))
             await cloud.remote.disconnect(clear_snitun_token=True)
-            await cloud.remote.connect()
+            # Remote access may have been turned off during the wait.
+            if cloud.client.remote_autostart:
+                await cloud.remote.connect()
 
-        # Reconnect to remote frontends
-        cloud.client.loop.create_task(_reconnect())
+        # Reconnect to remote frontends, unless remote access is turned off.
+        if cloud.client.remote_autostart:
+            cloud.client.loop.create_task(_reconnect())
     elif action in ("user_notification", "critical_user_notification"):
         # Send user Notification
         cloud.client.user_message(
