@@ -222,12 +222,22 @@ async def async_handle_cloud(
             await asyncio.sleep(random.randint(60, 7200))
             await cloud.remote.disconnect(clear_snitun_token=True)
             # Remote access may have been turned off during the wait.
-            if cloud.client.remote_autostart:
-                await cloud.remote.connect()
+            if not cloud.client.remote_autostart:
+                _LOGGER.debug("Not reconnecting remote access because it is turned off")
+                return
+            _LOGGER.warning(
+                "Reconnecting remote access, as requested remotely through"
+                " Home Assistant Link"
+            )
+            await cloud.remote.connect()
 
-        # Reconnect to remote frontends, unless remote access is turned off.
         if cloud.client.remote_autostart:
             cloud.client.loop.create_task(_reconnect())
+        else:
+            _LOGGER.debug(
+                "Ignoring the remote security evaluation because remote access"
+                " is turned off"
+            )
     elif action in ("user_notification", "critical_user_notification"):
         # Send user Notification
         cloud.client.user_message(
@@ -239,7 +249,16 @@ async def async_handle_cloud(
         # A refused or disconnected remote connection is not retried, so the
         # cloud asks for a new attempt.
         if cloud.client.remote_autostart:
+            _LOGGER.warning(
+                "Connecting remote access, as requested remotely through"
+                " Home Assistant Link"
+            )
             await cloud.remote.connect()
+        else:
+            _LOGGER.debug(
+                "Ignoring the remote connection request because remote access"
+                " is turned off"
+            )
     elif action == "create_repair_issue":
         # The cloud sends repairs about remote access, which do not concern
         # a user who has it turned off.

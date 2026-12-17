@@ -332,11 +332,11 @@ async def test_handling_core_messages_remote_disconnect(cloud_mock_iot):
 
 
 @pytest.mark.parametrize(
-    ("remote_autostart", "connect_calls"),
-    [(True, 1), (False, 0)],
+    ("remote_autostart", "connect_calls", "warned"),
+    [(True, 1, True), (False, 0, False)],
 )
 async def test_handling_core_messages_connect_remote(
-    cloud_mock_iot, remote_autostart, connect_calls
+    cloud_mock_iot, caplog, remote_autostart, connect_calls, warned
 ):
     """Test connecting remote only when the user has remote access enabled."""
     cloud_mock_iot.remote.connect = AsyncMock()
@@ -347,6 +347,10 @@ async def test_handling_core_messages_connect_remote(
         {"action": "connect_remote"},
     )
     assert len(cloud_mock_iot.remote.connect.mock_calls) == connect_calls
+    assert (
+        "Connecting remote access, as requested remotely through Home Assistant Link"
+        in caplog.text
+    ) is warned
 
 
 async def test_handling_core_messages_create_repair_issue(cloud_mock_iot):
@@ -437,7 +441,7 @@ async def test_handling_core_messages_update_core(cloud_mock_iot, payload, backu
     assert response == {"result": "updating"}
 
 
-async def test_handling_core_messages_evaluate_remote_security(cloud_mock_iot):
+async def test_handling_core_messages_evaluate_remote_security(cloud_mock_iot, caplog):
     """Test handling core messages."""
     cloud_mock_iot.remote.connect = AsyncMock()
     cloud_mock_iot.remote.disconnect = AsyncMock()
@@ -452,10 +456,14 @@ async def test_handling_core_messages_evaluate_remote_security(cloud_mock_iot):
     assert cloud_mock_iot.remote.disconnect.call_count == 1
     assert cloud_mock_iot.remote.disconnect.call_args == call(clear_snitun_token=True)
     assert cloud_mock_iot.remote.connect.call_count == 1
+    assert (
+        "Reconnecting remote access, as requested remotely through Home Assistant Link"
+        in caplog.text
+    )
 
 
 async def test_handling_core_messages_evaluate_remote_security_remote_off(
-    cloud_mock_iot,
+    cloud_mock_iot, caplog
 ):
     """Test the remote security evaluation does not turn remote access on."""
     cloud_mock_iot.client.prop_remote_autostart = False
@@ -471,10 +479,11 @@ async def test_handling_core_messages_evaluate_remote_security_remote_off(
 
     cloud_mock_iot.remote.disconnect.assert_not_called()
     cloud_mock_iot.remote.connect.assert_not_called()
+    assert "Reconnecting remote access" not in caplog.text
 
 
 async def test_handling_core_messages_evaluate_remote_security_turned_off(
-    cloud_mock_iot,
+    cloud_mock_iot, caplog
 ):
     """Test the reconnect is skipped when remote access is turned off meanwhile."""
     cloud_mock_iot.client.prop_remote_autostart = True
@@ -494,3 +503,4 @@ async def test_handling_core_messages_evaluate_remote_security_turned_off(
 
     cloud_mock_iot.remote.disconnect.assert_awaited_once_with(clear_snitun_token=True)
     cloud_mock_iot.remote.connect.assert_not_called()
+    assert "Reconnecting remote access" not in caplog.text
