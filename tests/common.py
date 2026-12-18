@@ -260,6 +260,11 @@ class MockAcme:
             *self.aliases,
         ]
 
+    def update_domains(self, *, aliases, additional_domains):
+        """Set the names for the next certificate order."""
+        self.aliases = aliases
+        self.additional_domains = additional_domains
+
     def set_false(self):
         """Set certificate as not valid."""
         self.is_valid = False

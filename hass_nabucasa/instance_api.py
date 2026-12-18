@@ -126,6 +126,14 @@ class InstanceApi(ApiBase):
         )
 
     @api_exception_handler(InstanceApiError)
+    async def domain(self) -> InstanceRegistrationDetails:
+        """Get the stored registration without registering the instance again."""
+        details: InstanceRegistrationDetails = await self._call_cloud_api(
+            action="remote_access_domain",
+        )
+        return details
+
+    @api_exception_handler(InstanceApiError)
     async def ping_targets(self) -> PingTargetsResponse:
         """Get ping targets for latency measurement."""
         details: PingTargetsResponse = await self._call_cloud_api(
