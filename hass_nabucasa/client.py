@@ -5,11 +5,12 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from asyncio import AbstractEventLoop
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 from aiohttp import ClientSession
 from aiohttp.web import AppRunner
 
+from .const import RepairSeverity
 from .iot import HandlerError
 
 if TYPE_CHECKING:
@@ -142,7 +143,7 @@ class CloudClient(ABC):
         translation_key: str,
         *,
         placeholders: dict[str, str] | None = None,
-        severity: Literal["error", "warning"] = "warning",
+        severity: RepairSeverity = RepairSeverity.WARNING,
     ) -> None:
         """Create a repair issue."""
 

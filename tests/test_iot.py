@@ -348,8 +348,24 @@ async def test_handling_core_messages_connect_remote(
     assert len(cloud_mock_iot.remote.connect.mock_calls) == connect_calls
 
 
-async def test_handling_core_messages_create_repair_issue(cloud_mock_iot):
-    """Test creating a repair issue with the text from the cloud."""
+@pytest.mark.parametrize(
+    ("extra_payload", "expected_severity", "unknown_severity_logged"),
+    [
+        ({}, "warning", False),
+        ({"severity": "critical"}, "critical", False),
+        ({"severity": "error"}, "error", False),
+        ({"severity": "warning"}, "warning", False),
+        ({"severity": "urgent"}, "warning", True),
+    ],
+)
+async def test_handling_core_messages_create_repair_issue(
+    cloud_mock_iot,
+    caplog: pytest.LogCaptureFixture,
+    extra_payload: dict[str, str],
+    expected_severity: str,
+    unknown_severity_logged: bool,
+):
+    """Test creating a repair issue with the text and severity from the cloud."""
     cloud_mock_iot.client.async_create_repair_issue = AsyncMock()
     cloud_mock_iot.client.prop_remote_autostart = True
 
@@ -360,6 +376,7 @@ async def test_handling_core_messages_create_repair_issue(cloud_mock_iot):
             "identifier": "insecure_version",
             "title": "Update Home Assistant",
             "body": "This version is insecure.",
+            **extra_payload,
         },
     )
     cloud_mock_iot.client.async_create_repair_issue.assert_awaited_once_with(
@@ -369,7 +386,11 @@ async def test_handling_core_messages_create_repair_issue(cloud_mock_iot):
             "title": "Update Home Assistant",
             "body": "This version is insecure.",
         },
+        severity=expected_severity,
     )
+    assert (
+        "Received unknown repair issue severity: urgent" in caplog.text
+    ) is unknown_severity_logged
 
 
 async def test_handling_core_messages_create_repair_issue_remote_disabled(
