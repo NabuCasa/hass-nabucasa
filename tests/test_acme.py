@@ -124,6 +124,35 @@ def test_acme_handler_generate_csr_additional_domains(cloud: Cloud) -> None:
     )
 
 
+def test_acme_handler_update_domains(cloud: Cloud) -> None:
+    """Test update_domains changes the names of the next order only."""
+    handler = AcmeHandler(
+        cloud,
+        "test.example.com",
+        ["alias.example.com"],
+        "test@example.com",
+        Mock(),
+        additional_domains=[],
+    )
+    account_jwk = handler._account_jwk = Mock()
+    certificate = handler._x509 = Mock()
+
+    handler.update_domains(
+        aliases=["other.example.com"], additional_domains=["new.example.com"]
+    )
+
+    assert handler.domain == "test.example.com"
+    assert handler.domains == [
+        "test.example.com",
+        "*.test.example.com",
+        "new.example.com",
+        "*.new.example.com",
+        "other.example.com",
+    ]
+    assert handler._account_jwk is account_jwk
+    assert handler._x509 is certificate
+
+
 def test_acme_handler_create_client_jws_error_existing_registration(
     cloud: Cloud,
 ) -> None:

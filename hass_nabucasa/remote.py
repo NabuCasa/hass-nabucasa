@@ -862,6 +862,7 @@ class RemoteUI:
                 # Renew certificate
                 try:
                     _LOGGER.debug("Renewing certificate")
+                    await self._refresh_certificate_domains()
                     self._update_certificate_status(
                         CertificateStatus.RENEWAL_GENERATING
                     )
@@ -935,6 +936,44 @@ class RemoteUI:
         # Check LE entry
         return f"_acme-challenge.{instance_domain}" in await self._check_cname(
             f"_acme-challenge.{custom_domain}",
+        )
+
+    async def _refresh_certificate_domains(self) -> None:
+        """Refresh the certificate names before a renewal.
+
+        The current names are kept when the domains can't be fetched, so a
+        renewal is never blocked by it.
+        """
+        if TYPE_CHECKING:
+            assert self._acme is not None
+
+        try:
+            async with asyncio.timeout(30):
+                data = await self.cloud.instance.domain()
+        except (TimeoutError, InstanceApiError) as err:
+            _LOGGER.debug("Unable to refresh the domains before renewal: %s", err)
+            return
+
+        if data["domain"] != self._acme.domain:
+            _LOGGER.info(
+                "Instance domain change not supported, renewing with the current names"
+            )
+            return
+
+        alias = data.get("alias", [])
+        additional_domains = data.get("additional_domains") or []
+        aliases = [
+            custom_domain
+            for custom_domain in alias
+            if await self._custom_domain_dns_configuration_is_valid(
+                self._acme.domain, custom_domain
+            )
+        ]
+
+        self._alias = alias
+        self._additional_domains = additional_domains
+        self._acme.update_domains(
+            aliases=aliases, additional_domains=additional_domains
         )
 
     async def _renewal_time(self, *, use_ari: bool) -> datetime:
