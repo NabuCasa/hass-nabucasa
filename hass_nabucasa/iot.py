@@ -220,7 +220,6 @@ async def async_handle_cloud(
         async def _reconnect() -> None:
             """Reconnect after a random timeout."""
             await asyncio.sleep(random.randint(60, 7200))
-            await cloud.remote.disconnect(clear_snitun_token=True)
             # Remote access may have been turned off during the wait.
             if not cloud.client.remote_autostart:
                 _LOGGER.debug("Not reconnecting remote access because it is turned off")
@@ -229,6 +228,7 @@ async def async_handle_cloud(
                 "Reconnecting remote access, as requested remotely through"
                 " Home Assistant Link"
             )
+            await cloud.remote.disconnect(clear_snitun_token=True)
             await cloud.remote.connect()
 
         if cloud.client.remote_autostart:
@@ -248,17 +248,26 @@ async def async_handle_cloud(
     elif action == "connect_remote":
         # A refused or disconnected remote connection is not retried, so the
         # cloud asks for a new attempt.
-        if cloud.client.remote_autostart:
+        if not cloud.client.remote_autostart:
+            _LOGGER.debug(
+                "Ignoring the remote connection request because remote access"
+                " is turned off"
+            )
+        elif payload.get("force_reconnect", False):
+            _LOGGER.warning(
+                "Reconnecting remote access, as requested remotely through"
+                " Home Assistant Link"
+            )
+            await cloud.remote.disconnect(clear_snitun_token=True)
+            await cloud.remote.connect()
+        elif cloud.remote.is_connected:
+            _LOGGER.debug("Remote access is already connected")
+        else:
             _LOGGER.warning(
                 "Connecting remote access, as requested remotely through"
                 " Home Assistant Link"
             )
             await cloud.remote.connect()
-        else:
-            _LOGGER.debug(
-                "Ignoring the remote connection request because remote access"
-                " is turned off"
-            )
     elif action == "create_repair_issue":
         # The cloud sends repairs about remote access, which do not concern
         # a user who has it turned off.

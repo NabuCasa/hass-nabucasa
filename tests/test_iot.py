@@ -1,7 +1,6 @@
 """Test the cloud.iot module."""
 
 import asyncio
-from typing import Any
 from unittest.mock import AsyncMock, MagicMock, Mock, call, patch
 
 from aiohttp import WSMsgType
@@ -358,25 +357,67 @@ async def test_handling_core_messages_remote_disconnect(cloud_mock_iot):
 
 
 @pytest.mark.parametrize(
-    ("remote_autostart", "connect_calls", "warned"),
-    [(True, 1, True), (False, 0, False)],
+    ("remote_autostart", "is_connected", "payload", "expected_calls", "warning"),
+    [
+        pytest.param(
+            True,
+            False,
+            {},
+            [call.connect()],
+            "Connecting remote access",
+            id="connect",
+        ),
+        pytest.param(True, True, {}, [], None, id="already_connected"),
+        pytest.param(
+            True,
+            True,
+            {"force_reconnect": True},
+            [call.disconnect(clear_snitun_token=True), call.connect()],
+            "Reconnecting remote access",
+            id="force_reconnect",
+        ),
+        pytest.param(False, False, {}, [], None, id="remote_off"),
+        pytest.param(
+            False,
+            True,
+            {"force_reconnect": True},
+            [],
+            None,
+            id="remote_off_force_reconnect",
+        ),
+    ],
 )
 async def test_handling_core_messages_connect_remote(
-    cloud_mock_iot, caplog, remote_autostart, connect_calls, warned
+    cloud_mock_iot,
+    caplog,
+    remote_autostart,
+    is_connected,
+    payload,
+    expected_calls,
+    warning,
 ):
     """Test connecting remote only when the user has remote access enabled."""
-    cloud_mock_iot.remote.connect = AsyncMock()
+    remote = Mock(
+        connect=AsyncMock(), disconnect=AsyncMock(), is_connected=is_connected
+    )
+    cloud_mock_iot.remote = remote
     cloud_mock_iot.client.prop_remote_autostart = remote_autostart
 
     await iot.async_handle_cloud(
         cloud_mock_iot,
-        {"action": "connect_remote"},
+        {"action": "connect_remote", **payload},
     )
-    assert len(cloud_mock_iot.remote.connect.mock_calls) == connect_calls
-    assert (
-        "Connecting remote access, as requested remotely through Home Assistant Link"
-        in caplog.text
-    ) is warned
+    assert remote.mock_calls == expected_calls
+    warnings = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelname == "WARNING"
+    ]
+    assert warnings == (
+        [f"{warning}, as requested remotely through Home Assistant Link"]
+        if warning
+        else []
+    )
 
 
 async def test_handling_core_messages_create_repair_issue(cloud_mock_iot):
@@ -514,19 +555,17 @@ async def test_handling_core_messages_evaluate_remote_security_turned_off(
     """Test the reconnect is skipped when remote access is turned off meanwhile."""
     cloud_mock_iot.client.prop_remote_autostart = True
     cloud_mock_iot.remote.connect = AsyncMock()
-
-    async def turn_off_remote(**kwargs: Any) -> None:
-        cloud_mock_iot.client.prop_remote_autostart = False
-
-    cloud_mock_iot.remote.disconnect = AsyncMock(side_effect=turn_off_remote)
+    cloud_mock_iot.remote.disconnect = AsyncMock()
 
     with patch("hass_nabucasa.iot.random.randint", return_value=0):
         await iot.async_handle_cloud(
             cloud_mock_iot,
             {"action": "evaluate_remote_security"},
         )
+        # The reconnect task has not started yet, so this happens during the wait.
+        cloud_mock_iot.client.prop_remote_autostart = False
         await asyncio.sleep(0.1)
 
-    cloud_mock_iot.remote.disconnect.assert_awaited_once_with(clear_snitun_token=True)
+    cloud_mock_iot.remote.disconnect.assert_not_called()
     cloud_mock_iot.remote.connect.assert_not_called()
     assert "Reconnecting remote access" not in caplog.text
