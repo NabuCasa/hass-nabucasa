@@ -28,6 +28,7 @@ from hass_nabucasa.acme import (
     AcmeHandler,
     AcmeJWSVerificationError,
 )
+from hass_nabucasa.api import CloudApiNonRetryableError
 from hass_nabucasa.const import (
     DISPATCH_CERTIFICATE_STATUS,
     DISPATCH_REMOTE_BACKEND_DOWN,
@@ -2963,6 +2964,26 @@ async def test_refresh_certificate_domains_keeps_current_names(
     cloud.remote._acme = valid_acme_mock
 
     await cloud.remote._refresh_certificate_domains()
+
+    assert valid_acme_mock.aliases == ["example.com"]
+    assert valid_acme_mock.additional_domains == []
+
+
+async def test_refresh_certificate_domains_keeps_names_on_non_retryable_error(
+    cloud: Cloud,
+    valid_acme_mock: MockAcme,
+) -> None:
+    """Test a non-retryable API error doesn't escape the refresh."""
+    valid_acme_mock.domain = "test.dui.nabu.casa"
+    valid_acme_mock.aliases = ["example.com"]
+    cloud.remote._acme = valid_acme_mock
+
+    with patch.object(
+        cloud.instance,
+        "domain",
+        side_effect=CloudApiNonRetryableError("Subscription expired", code="expired"),
+    ):
+        await cloud.remote._refresh_certificate_domains()
 
     assert valid_acme_mock.aliases == ["example.com"]
     assert valid_acme_mock.additional_domains == []
