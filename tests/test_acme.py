@@ -68,7 +68,12 @@ def test_raise_if_jws_verification_failed_should_not_raise(error):
 def test_acme_handler_generate_csr_domains(cloud: Cloud) -> None:
     """Test _generate_csr uses the domain, its wildcard and the aliases."""
     handler = AcmeHandler(
-        cloud, "test.example.com", ["alias.example.com"], "test@example.com", Mock()
+        cloud,
+        "test.example.com",
+        ["alias.example.com"],
+        "test@example.com",
+        Mock(),
+        additional_domains=[],
     )
 
     with (
@@ -88,11 +93,44 @@ def test_acme_handler_generate_csr_domains(cloud: Cloud) -> None:
     )
 
 
+def test_acme_handler_generate_csr_additional_domains(cloud: Cloud) -> None:
+    """Test _generate_csr adds each additional domain with its wildcard."""
+    handler = AcmeHandler(
+        cloud,
+        "test.example.com",
+        ["alias.example.com"],
+        "test@example.com",
+        Mock(),
+        additional_domains=["new.example.com"],
+    )
+
+    with (
+        patch("pathlib.Path.exists", return_value=True),
+        patch("pathlib.Path.read_bytes", return_value=b"key"),
+        patch("hass_nabucasa.acme.crypto_util.make_csr") as mock_make_csr,
+    ):
+        handler._generate_csr()
+
+    assert handler.additional_domains == ["new.example.com"]
+    mock_make_csr.assert_called_once_with(
+        b"key",
+        [
+            "test.example.com",
+            "*.test.example.com",
+            "new.example.com",
+            "*.new.example.com",
+            "alias.example.com",
+        ],
+    )
+
+
 def test_acme_handler_create_client_jws_error_existing_registration(
     cloud: Cloud,
 ) -> None:
     """Test _create_client handles JWS error when registration exists."""
-    handler = AcmeHandler(cloud, "test.example.com", [], "test@example.com", Mock())
+    handler = AcmeHandler(
+        cloud, "test.example.com", [], "test@example.com", Mock(), additional_domains=[]
+    )
 
     registration_data = '{"uri": "https://acme-v99.api.letsencrypt.org/acme/acct/1"}'
 
@@ -137,7 +175,9 @@ def test_acme_handler_create_client_jws_error_no_registration(
     error_location: str,
 ) -> None:
     """Test _create_client handles JWS errors when no registration exists."""
-    handler = AcmeHandler(cloud, "test.example.com", [], "test@example.com", Mock())
+    handler = AcmeHandler(
+        cloud, "test.example.com", [], "test@example.com", Mock(), additional_domains=[]
+    )
 
     with (
         patch("hass_nabucasa.acme.client.ClientV2") as mock_clientv2,
@@ -183,7 +223,9 @@ def test_acme_handler_create_client_network_errors(
     exception_args: tuple,
 ) -> None:
     """Test _create_client handles network errors (gaierror, RequestException)."""
-    handler = AcmeHandler(cloud, "test.example.com", [], "test@example.com", Mock())
+    handler = AcmeHandler(
+        cloud, "test.example.com", [], "test@example.com", Mock(), additional_domains=[]
+    )
 
     with (
         patch("hass_nabucasa.acme.client.ClientV2") as mock_clientv2,
@@ -213,7 +255,9 @@ def test_acme_handler_create_order_network_errors(
     exception_args: tuple,
 ) -> None:
     """Test _create_order handles network errors (gaierror, RequestException)."""
-    handler = AcmeHandler(cloud, "test.example.com", [], "test@example.com", Mock())
+    handler = AcmeHandler(
+        cloud, "test.example.com", [], "test@example.com", Mock(), additional_domains=[]
+    )
 
     mock_client = Mock()
     handler._acme_client = mock_client
@@ -238,7 +282,9 @@ def test_acme_handler_answer_challenge_network_errors(
     exception_args: tuple,
 ) -> None:
     """Test _answer_challenge handles network errors (gaierror, RequestException)."""
-    handler = AcmeHandler(cloud, "test.example.com", [], "test@example.com", Mock())
+    handler = AcmeHandler(
+        cloud, "test.example.com", [], "test@example.com", Mock(), additional_domains=[]
+    )
 
     mock_client = Mock()
     handler._acme_client = mock_client
@@ -295,7 +341,9 @@ def _challenge_handler() -> Mock:
 
 def test_acme_handler_wait_for_authorization_valid(cloud: Cloud) -> None:
     """Test _wait_for_authorization polls only the authorization of the challenge."""
-    handler = AcmeHandler(cloud, "test.example.com", [], "test@example.com", Mock())
+    handler = AcmeHandler(
+        cloud, "test.example.com", [], "test@example.com", Mock(), additional_domains=[]
+    )
     handler._acme_client = Mock()
 
     handler._wait_for_authorization(_challenge_handler())
@@ -306,7 +354,9 @@ def test_acme_handler_wait_for_authorization_valid(cloud: Cloud) -> None:
 
 def test_acme_handler_wait_for_authorization_invalid(cloud: Cloud) -> None:
     """Test _wait_for_authorization raises when the authorization is invalid."""
-    handler = AcmeHandler(cloud, "test.example.com", [], "test@example.com", Mock())
+    handler = AcmeHandler(
+        cloud, "test.example.com", [], "test@example.com", Mock(), additional_domains=[]
+    )
     handler._acme_client = Mock()
     handler._acme_client.poll_authorizations.side_effect = errors.ValidationError(
         [
@@ -326,7 +376,9 @@ def test_acme_handler_wait_for_authorization_invalid(cloud: Cloud) -> None:
 
 def test_acme_handler_wait_for_authorization_timeout(cloud: Cloud) -> None:
     """Test _wait_for_authorization raises when the authorization stays pending."""
-    handler = AcmeHandler(cloud, "test.example.com", [], "test@example.com", Mock())
+    handler = AcmeHandler(
+        cloud, "test.example.com", [], "test@example.com", Mock(), additional_domains=[]
+    )
     handler._acme_client = Mock()
     handler._acme_client.poll_authorizations.side_effect = errors.TimeoutError()
 
@@ -347,7 +399,9 @@ def test_acme_handler_wait_for_authorization_network_errors(
     exception_args: tuple,
 ) -> None:
     """Test _wait_for_authorization handles network errors."""
-    handler = AcmeHandler(cloud, "test.example.com", [], "test@example.com", Mock())
+    handler = AcmeHandler(
+        cloud, "test.example.com", [], "test@example.com", Mock(), additional_domains=[]
+    )
     handler._acme_client = Mock()
     handler._acme_client.poll_authorizations.side_effect = exception_type(
         *exception_args
@@ -361,7 +415,9 @@ def test_acme_handler_wait_for_authorization_network_errors(
 
 def test_acme_handler_wait_for_authorization_jws_error(cloud: Cloud) -> None:
     """Test _wait_for_authorization raises JWS errors instead of wrapping them."""
-    handler = AcmeHandler(cloud, "test.example.com", [], "test@example.com", Mock())
+    handler = AcmeHandler(
+        cloud, "test.example.com", [], "test@example.com", Mock(), additional_domains=[]
+    )
     handler._acme_client = Mock()
     handler._acme_client.poll_authorizations.side_effect = messages.Error(
         typ="urn:ietf:params:acme:error:malformed",
@@ -374,7 +430,9 @@ def test_acme_handler_wait_for_authorization_jws_error(cloud: Cloud) -> None:
 
 def test_acme_handler_finish_challenge_jws_error(cloud: Cloud) -> None:
     """Test _finish_challenge raises JWS errors instead of wrapping them."""
-    handler = AcmeHandler(cloud, "test.example.com", [], "test@example.com", Mock())
+    handler = AcmeHandler(
+        cloud, "test.example.com", [], "test@example.com", Mock(), additional_domains=[]
+    )
     handler._acme_client = Mock()
     handler._acme_client.poll_authorizations.side_effect = messages.Error(
         typ="urn:ietf:params:acme:error:malformed",
@@ -396,6 +454,7 @@ async def test_acme_handler_issue_certificate_waits_for_each_authorization(
         ["alias.example.com"],
         "test@example.com",
         status_callback,
+        additional_domains=[],
     )
     handler._acme_client = Mock()
     order = Mock()
@@ -493,6 +552,7 @@ async def test_acme_handler_issue_certificate_stops_on_challenge_failure(
         ["alias.example.com"],
         "test@example.com",
         status_callback,
+        additional_domains=[],
     )
     handler._acme_client = Mock()
     handler._acme_client.answer_challenge.side_effect = answer_error
@@ -541,7 +601,12 @@ async def test_acme_handler_issue_certificate_cleans_up_published_record(
 ) -> None:
     """Test issue_certificate cleans up the last DNS record it published."""
     handler = AcmeHandler(
-        cloud, "test.example.com", ["alias.example.com"], "test@example.com", Mock()
+        cloud,
+        "test.example.com",
+        ["alias.example.com"],
+        "test@example.com",
+        Mock(),
+        additional_domains=[],
     )
     handler._acme_client = Mock()
     dns_challenges = [Mock(validation="first"), Mock(validation="second")]
@@ -570,7 +635,9 @@ async def test_acme_handler_issue_certificate_replaces_loaded_certificate(
     cloud: Cloud,
 ) -> None:
     """Test issue_certificate loads the new certificate over the previous one."""
-    handler = AcmeHandler(cloud, "test.example.com", [], "test@example.com", Mock())
+    handler = AcmeHandler(
+        cloud, "test.example.com", [], "test@example.com", Mock(), additional_domains=[]
+    )
     handler._acme_client = Mock()
     handler._x509 = Mock()
     handler._ari_renewal_time = Mock()
@@ -600,7 +667,9 @@ async def test_acme_handler_issue_certificate_skips_cleanup_without_record(
     cloud: Cloud,
 ) -> None:
     """Test issue_certificate skips cleanup when no DNS record was published."""
-    handler = AcmeHandler(cloud, "test.example.com", [], "test@example.com", Mock())
+    handler = AcmeHandler(
+        cloud, "test.example.com", [], "test@example.com", Mock(), additional_domains=[]
+    )
     handler._acme_client = Mock()
 
     with (
@@ -637,7 +706,9 @@ def test_acme_handler_deactivate_account_network_errors(
     exception_args: tuple,
 ) -> None:
     """Test _deactivate_account handles network errors (gaierror, RequestException)."""
-    handler = AcmeHandler(cloud, "test.example.com", [], "test@example.com", Mock())
+    handler = AcmeHandler(
+        cloud, "test.example.com", [], "test@example.com", Mock(), additional_domains=[]
+    )
 
     mock_client = Mock()
     handler._acme_client = mock_client
@@ -671,7 +742,9 @@ async def test_acme_handler_reset_acme_cleans_up_without_client(
     error: AcmeClientError,
 ) -> None:
     """Test reset removes the local ACME data when the client can't be created."""
-    handler = AcmeHandler(cloud, "test.example.com", [], "test@example.com", Mock())
+    handler = AcmeHandler(
+        cloud, "test.example.com", [], "test@example.com", Mock(), additional_domains=[]
+    )
     handler._account_jwk = Mock()
 
     with (
@@ -692,7 +765,9 @@ async def test_acme_handler_suggested_renewal_time_no_certificate(
     cloud: Cloud,
 ) -> None:
     """Test suggested_renewal_time returns None without a certificate."""
-    handler = AcmeHandler(cloud, "test.example.com", [], "test@example.com", Mock())
+    handler = AcmeHandler(
+        cloud, "test.example.com", [], "test@example.com", Mock(), additional_domains=[]
+    )
     handler._acme_client = Mock()
 
     assert await handler.suggested_renewal_time() is None
@@ -701,7 +776,9 @@ async def test_acme_handler_suggested_renewal_time_no_certificate(
 
 async def test_acme_handler_suggested_renewal_time(cloud: Cloud) -> None:
     """Test suggested_renewal_time returns the time from the ACME server."""
-    handler = AcmeHandler(cloud, "test.example.com", [], "test@example.com", Mock())
+    handler = AcmeHandler(
+        cloud, "test.example.com", [], "test@example.com", Mock(), additional_domains=[]
+    )
     handler._x509 = Mock(public_bytes=Mock(return_value=b"cert"))
     handler._acme_client = Mock()
     renewal_time = datetime(2018, 10, 1, tzinfo=UTC)
@@ -716,7 +793,9 @@ async def test_acme_handler_suggested_renewal_time_reused_until_retry_after(
     frozen_time: FreezeTimeFixture,
 ) -> None:
     """Test suggested_renewal_time is reused until the Retry-After has passed."""
-    handler = AcmeHandler(cloud, "test.example.com", [], "test@example.com", Mock())
+    handler = AcmeHandler(
+        cloud, "test.example.com", [], "test@example.com", Mock(), additional_domains=[]
+    )
     handler._x509 = Mock(public_bytes=Mock(return_value=b"cert"))
     handler._acme_client = Mock()
     renewal_time = datetime(2026, 10, 1, tzinfo=UTC)
@@ -739,7 +818,9 @@ async def test_acme_handler_suggested_renewal_time_creates_client(
     cloud: Cloud,
 ) -> None:
     """Test suggested_renewal_time creates the ACME client when needed."""
-    handler = AcmeHandler(cloud, "test.example.com", [], "test@example.com", Mock())
+    handler = AcmeHandler(
+        cloud, "test.example.com", [], "test@example.com", Mock(), additional_domains=[]
+    )
     handler._x509 = Mock(public_bytes=Mock(return_value=b"cert"))
     mock_client = Mock()
     mock_client.renewal_time.return_value = (None, datetime.now())
@@ -768,7 +849,9 @@ async def test_acme_handler_suggested_renewal_time_client_errors(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Test suggested_renewal_time wraps errors creating the ACME client."""
-    handler = AcmeHandler(cloud, "test.example.com", [], "test@example.com", Mock())
+    handler = AcmeHandler(
+        cloud, "test.example.com", [], "test@example.com", Mock(), additional_domains=[]
+    )
     handler._x509 = Mock(public_bytes=Mock(return_value=b"cert"))
 
     with (
@@ -785,7 +868,9 @@ async def test_acme_handler_suggested_renewal_time_client_error_passthrough(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Test ACME client errors from creating the client are raised unchanged."""
-    handler = AcmeHandler(cloud, "test.example.com", [], "test@example.com", Mock())
+    handler = AcmeHandler(
+        cloud, "test.example.com", [], "test@example.com", Mock(), additional_domains=[]
+    )
     handler._x509 = Mock(public_bytes=Mock(return_value=b"cert"))
     error = AcmeClientError("Can't connect to ACME server")
 
@@ -813,7 +898,9 @@ async def test_acme_handler_suggested_renewal_time_unexpected_errors(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Test unexpected errors are logged and wrapped."""
-    handler = AcmeHandler(cloud, "test.example.com", [], "test@example.com", Mock())
+    handler = AcmeHandler(
+        cloud, "test.example.com", [], "test@example.com", Mock(), additional_domains=[]
+    )
     handler._x509 = Mock(public_bytes=Mock(return_value=b"cert"))
 
     with (
@@ -839,7 +926,9 @@ async def test_acme_handler_suggested_renewal_time_errors(
     exception: Exception,
 ) -> None:
     """Test suggested_renewal_time wraps ACME errors."""
-    handler = AcmeHandler(cloud, "test.example.com", [], "test@example.com", Mock())
+    handler = AcmeHandler(
+        cloud, "test.example.com", [], "test@example.com", Mock(), additional_domains=[]
+    )
     handler._x509 = Mock(public_bytes=Mock(return_value=b"cert"))
     handler._acme_client = Mock()
     handler._acme_client.renewal_time.side_effect = exception
