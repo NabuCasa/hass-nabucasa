@@ -65,6 +65,7 @@ from .const import (
     MODE_DEV,
     STATE_CONNECTED,
     CertificateStatus,
+    RepairSeverity,
     SubscriptionReconnectionReason,
 )
 from .events import (
@@ -897,7 +898,7 @@ class Cloud(Generic[_ClientT]):
                 await self.client.async_create_repair_issue(
                     identifier=issue_identifier,
                     translation_key=reason.value,
-                    severity="warning",
+                    severity=RepairSeverity.WARNING,
                 )
             else:
                 _LOGGER.info(
@@ -909,7 +910,7 @@ class Cloud(Generic[_ClientT]):
                     identifier=issue_identifier,
                     translation_key=reason.value,
                     placeholders={"account_url": ACCOUNT_URL},
-                    severity="error",
+                    severity=RepairSeverity.ERROR,
                 )
 
             await asyncio.sleep(wait_hours * 60 * 60)

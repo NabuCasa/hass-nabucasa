@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 import uuid
 
 from . import iot_base
+from .const import RepairSeverity
 from .events.types import RelayerConnectedEvent, RelayerDisconnectedEvent
 from .utils import Registry
 
@@ -241,10 +242,20 @@ async def async_handle_cloud(
         # The cloud sends repairs about remote access, which do not concern
         # a user who has it turned off.
         if cloud.client.remote_autostart:
+            try:
+                severity = RepairSeverity(
+                    payload.get("severity", RepairSeverity.WARNING)
+                )
+            except ValueError:
+                _LOGGER.warning(
+                    "Received unknown repair issue severity: %s", payload["severity"]
+                )
+                severity = RepairSeverity.WARNING
             await cloud.client.async_create_repair_issue(
                 identifier=payload["identifier"],
                 translation_key=REPAIR_CLOUD_MESSAGE,
                 placeholders={"title": payload["title"], "body": payload["body"]},
+                severity=severity,
             )
     elif action == "delete_repair_issue":
         await cloud.client.async_delete_repair_issue(payload["identifier"])
