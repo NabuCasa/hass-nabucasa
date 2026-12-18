@@ -28,6 +28,7 @@ from hass_nabucasa.acme import (
     AcmeHandler,
     AcmeJWSVerificationError,
 )
+from hass_nabucasa.api import CloudApiNonRetryableError
 from hass_nabucasa.const import (
     DISPATCH_CERTIFICATE_STATUS,
     DISPATCH_REMOTE_BACKEND_DOWN,
@@ -1181,7 +1182,12 @@ async def test_acme_client_new_order_errors(
     with patch(
         "hass_nabucasa.remote.AcmeHandler",
         return_value=_MockAcme(
-            cloud, "test.dui.nabu.casa", [], "test@nabucasa.inc", Mock()
+            cloud,
+            "test.dui.nabu.casa",
+            [],
+            "test@nabucasa.inc",
+            Mock(),
+            additional_domains=[],
         ),
     ):
         assert cloud.remote._certificate_status is None
@@ -1291,7 +1297,12 @@ async def test_acme_client_create_client_jws_errors(
     with patch(
         "hass_nabucasa.remote.AcmeHandler",
         return_value=_MockAcme(
-            cloud, "test.dui.nabu.casa", [], "test@nabucasa.inc", Mock()
+            cloud,
+            "test.dui.nabu.casa",
+            [],
+            "test@nabucasa.inc",
+            Mock(),
+            additional_domains=[],
         ),
     ):
         assert cloud.remote._certificate_status is None
@@ -1390,7 +1401,7 @@ async def test_recreate_acme_calls_reset_when_acme_exists(cloud: Cloud) -> None:
     mock_acme = MockAcme()
     cloud.remote._acme = mock_acme
 
-    await cloud.remote._recreate_acme("new.example.com", [], "new@example.com")
+    await cloud.remote._recreate_acme("new.example.com", [], "new@example.com", [])
 
     assert mock_acme.call_reset is True
     assert cloud.remote._acme is not mock_acme
@@ -1401,7 +1412,7 @@ async def test_recreate_acme_with_certificate_available(cloud: Cloud) -> None:
     mock_acme = MockAcme()
     cloud.remote._acme = mock_acme
 
-    await cloud.remote._recreate_acme("new.example.com", [], "new@example.com")
+    await cloud.remote._recreate_acme("new.example.com", [], "new@example.com", [])
 
     assert mock_acme.call_reset is True
     assert cloud.remote._acme is not mock_acme
@@ -1413,7 +1424,7 @@ async def test_recreate_acme_without_certificate_available(cloud: Cloud) -> None
     mock_acme.common_name = None
     cloud.remote._acme = mock_acme
 
-    await cloud.remote._recreate_acme("new.example.com", [], "new@example.com")
+    await cloud.remote._recreate_acme("new.example.com", [], "new@example.com", [])
 
     assert mock_acme.call_reset is True
     assert cloud.remote._acme is not mock_acme
@@ -1425,7 +1436,7 @@ async def test_recreate_acme_with_error_status(cloud: Cloud) -> None:
     cloud.remote._acme = mock_acme
     cloud.remote._certificate_status = CertificateStatus.ERROR
 
-    await cloud.remote._recreate_acme("new.example.com", [], "new@example.com")
+    await cloud.remote._recreate_acme("new.example.com", [], "new@example.com", [])
 
     assert mock_acme.call_reset is True
     assert cloud.remote._acme is not mock_acme
@@ -1435,7 +1446,7 @@ async def test_recreate_acme_when_no_acme_exists(cloud: Cloud) -> None:
     """Test _recreate_acme behavior when no ACME handler exists."""
     cloud.remote._acme = None
 
-    await cloud.remote._recreate_acme("test.example.com", [], "test@example.com")
+    await cloud.remote._recreate_acme("test.example.com", [], "test@example.com", [])
 
     assert cloud.remote._acme is not None
 
@@ -1598,6 +1609,125 @@ async def test_load_backend_custom_domain_wildcard_forces_new_order(
 
 
 @pytest.mark.parametrize(
+    ("registration", "expected"),
+    [
+        ({}, []),
+        ({"additional_domains": None}, []),
+        ({"additional_domains": []}, []),
+        (
+            {"additional_domains": ["new.ui.nabu.casa"]},
+            ["new.ui.nabu.casa"],
+        ),
+    ],
+)
+async def test_load_backend_additional_domains(
+    cloud: Cloud,
+    valid_acme_mock: MockAcme,
+    aioclient_mock: AiohttpClientMocker,
+    snitun_mock: MockSnitun,
+    registration: dict[str, Any],
+    expected: list[str],
+) -> None:
+    """Test additional domains from the registration reach the ACME handler."""
+    aioclient_mock.post(
+        f"https://{cloud.api_server}/instance/register",
+        json={
+            "domain": "test.dui.nabu.casa",
+            "email": "test@nabucasa.inc",
+            "server": "rest-remote.nabu.casa",
+            **registration,
+        },
+    )
+    aioclient_mock.post(
+        f"https://{cloud.api_server}/instance/snitun_token",
+        json={
+            "token": "test-token",
+            "server": "rest-remote.nabu.casa",
+            "valid": (utcnow() + timedelta(days=1)).timestamp(),
+            "throttling": 400,
+        },
+    )
+
+    await cloud.remote.load_backend()
+    await asyncio.sleep(0.1)
+
+    assert cloud.remote.additional_domains == expected
+    assert valid_acme_mock.init_kwargs["additional_domains"] == expected
+
+    await cloud.remote.close_backend()
+
+    assert cloud.remote.additional_domains is None
+
+
+@pytest.mark.parametrize(
+    ("alternative_names", "recreated"),
+    [
+        (["test.dui.nabu.casa", "new.ui.nabu.casa", "*.new.ui.nabu.casa"], False),
+        (
+            [
+                "test.dui.nabu.casa",
+                "*.test.dui.nabu.casa",
+                "new.ui.nabu.casa",
+                "*.new.ui.nabu.casa",
+            ],
+            False,
+        ),
+        (["test.dui.nabu.casa"], False),
+        (["test.dui.nabu.casa", "new.ui.nabu.casa"], False),
+        (["test.dui.nabu.casa", "*.new.ui.nabu.casa"], False),
+        (
+            [
+                "test.dui.nabu.casa",
+                "new.ui.nabu.casa",
+                "*.new.ui.nabu.casa",
+                "old.ui.nabu.casa",
+            ],
+            True,
+        ),
+    ],
+)
+async def test_load_backend_additional_domains_certificate(
+    cloud: Cloud,
+    valid_acme_mock: MockAcme,
+    aioclient_mock: AiohttpClientMocker,
+    snitun_mock: MockSnitun,
+    alternative_names: list[str],
+    recreated: bool,
+) -> None:
+    """Test missing additional domains don't recreate the ACME account."""
+    aioclient_mock.post(
+        f"https://{cloud.api_server}/instance/register",
+        json={
+            "domain": "test.dui.nabu.casa",
+            "email": "test@nabucasa.inc",
+            "server": "rest-remote.nabu.casa",
+            "additional_domains": ["new.ui.nabu.casa"],
+        },
+    )
+    aioclient_mock.post(
+        f"https://{cloud.api_server}/instance/snitun_token",
+        json={
+            "token": "test-token",
+            "server": "rest-remote.nabu.casa",
+            "valid": (utcnow() + timedelta(days=1)).timestamp(),
+            "throttling": 400,
+        },
+    )
+
+    valid_acme_mock.common_name = "test.dui.nabu.casa"
+    valid_acme_mock.alternative_names = alternative_names
+
+    await cloud.remote.load_backend()
+    await asyncio.sleep(0.1)
+
+    assert valid_acme_mock.call_reset is recreated
+    assert valid_acme_mock.init_kwargs["additional_domains"] == ["new.ui.nabu.casa"]
+    assert not any(
+        "resolve_dns_cname" in str(url) for _, url, _, _ in aioclient_mock.mock_calls
+    )
+
+
+@pytest.mark.parametrize(
     ("exception_type", "exception_message"),
     [
         (gaierror, "DNS resolution failed"),
@@ -1661,7 +1791,12 @@ async def test_certificate_network_error_handling(
         patch(
             "hass_nabucasa.remote.AcmeHandler",
             return_value=_MockAcme(
-                cloud, "test.dui.nabu.casa", [], "test@nabucasa.inc", Mock()
+                cloud,
+                "test.dui.nabu.casa",
+                [],
+                "test@nabucasa.inc",
+                Mock(),
+                additional_domains=[],
             ),
         ),
         patch("hass_nabucasa.utils.jitter", return_value=0),
@@ -2368,10 +2503,13 @@ async def test_renewal_failure_log_level_follows_grace(
 
     valid_acme_mock.issue_certificate = _issue
 
-    with patch.object(
-        cloud.remote,
-        "_certificate_renewal_status",
-        side_effect=_renewal_status,
+    with (
+        patch.object(
+            cloud.remote,
+            "_certificate_renewal_status",
+            side_effect=_renewal_status,
+        ),
+        patch.object(cloud.remote, "_refresh_certificate_domains"),
     ):
         task = asyncio.create_task(cloud.remote._certificate_handler())
         await asyncio.wait_for(second_check.wait(), timeout=1)
@@ -2428,16 +2566,20 @@ def test_default_renewal_time(
     )
 
 
-def _register_instance(cloud: Cloud, aioclient_mock: AiohttpClientMocker) -> None:
-    """Mock the instance registration and SniTun token endpoints."""
-    aioclient_mock.post(
-        f"https://{cloud.api_server}/instance/register",
-        json={
-            "domain": "test.dui.nabu.casa",
-            "email": "test@nabucasa.inc",
-            "server": "rest-remote.nabu.casa",
-        },
-    )
+def _register_instance(
+    cloud: Cloud,
+    aioclient_mock: AiohttpClientMocker,
+    registration: dict[str, Any] | None = None,
+) -> None:
+    """Mock the instance registration, domain and SniTun token endpoints."""
+    details = {
+        "domain": "test.dui.nabu.casa",
+        "email": "test@nabucasa.inc",
+        "server": "rest-remote.nabu.casa",
+        **(registration or {}),
+    }
+    aioclient_mock.post(f"https://{cloud.api_server}/instance/register", json=details)
+    aioclient_mock.get(f"https://{cloud.api_server}/instance/domain", json=details)
     aioclient_mock.post(
         f"https://{cloud.api_server}/instance/snitun_token",
         json={
@@ -2594,6 +2736,7 @@ async def test_certificate_handler_keeps_error_status_when_reload_fails(
             return_value=CertificateRenewalStatus.RENEWAL_OVERDUE,
         ),
         patch.object(cloud.remote, "_recreate_backend", side_effect=_recreate_backend),
+        patch.object(cloud.remote, "_refresh_certificate_domains"),
         patch.object(cloud.remote, "close_backend"),
     ):
         task = asyncio.create_task(cloud.remote._certificate_handler())
@@ -2671,6 +2814,210 @@ async def test_certificate_handler_renews_due_certificate_after_start(
     assert tunnel_started_before_issue == [True]
     assert sleeps == []
     assert cloud.client.mock_user == []
+
+
+async def test_load_backend_keeps_certificate_missing_additional_domain(
+    cloud: Cloud,
+    valid_acme_mock: MockAcme,
+    aioclient_mock: AiohttpClientMocker,
+    snitun_mock: MockSnitun,
+) -> None:
+    """Test a certificate missing a new additional domain is kept until renewal."""
+    _register_instance(
+        cloud, aioclient_mock, {"additional_domains": ["new.ui.nabu.casa"]}
+    )
+
+    assert await cloud.remote.load_backend()
+
+    assert snitun_mock.call_start
+    assert (
+        await cloud.remote._certificate_renewal_status()
+        is CertificateRenewalStatus.VALID
+    )
+    assert not valid_acme_mock.call_issue
+    assert not valid_acme_mock.call_reset
+
+
+async def test_certificate_handler_renews_with_additional_domain_when_due(
+    cloud: Cloud,
+    valid_acme_mock: MockAcme,
+    aioclient_mock: AiohttpClientMocker,
+    snitun_mock: MockSnitun,
+) -> None:
+    """Test a due renewal adds the new additional domain without an ACME reset."""
+    _register_instance(
+        cloud, aioclient_mock, {"additional_domains": ["new.ui.nabu.casa"]}
+    )
+    cloud.client.prop_remote_autostart = False
+    valid_acme_mock.expire_date = utcnow() + timedelta(days=25)
+    issued_domains: list[list[str]] = []
+
+    async def _issue() -> None:
+        issued_domains.append(valid_acme_mock.domains)
+
+    async def _sleep(seconds: float) -> None:
+        """Skip sleeping."""
+
+    valid_acme_mock.issue_certificate = _issue
+
+    with (
+        patch.object(
+            cloud.remote, "_recreate_backend", side_effect=asyncio.CancelledError
+        ),
+        patch("hass_nabucasa.remote.asyncio.sleep", side_effect=_sleep),
+    ):
+        await cloud.remote._certificate_handler()
+
+    assert issued_domains == [
+        ["test.dui.nabu.casa", "new.ui.nabu.casa", "*.new.ui.nabu.casa"]
+    ]
+    assert not valid_acme_mock.call_reset
+
+
+async def test_certificate_handler_refreshes_domains_before_renewal(
+    cloud: Cloud,
+    valid_acme_mock: MockAcme,
+    aioclient_mock: AiohttpClientMocker,
+    snitun_mock: MockSnitun,
+) -> None:
+    """Test a renewal orders the domains the domain endpoint returns."""
+    aioclient_mock.post(
+        f"https://{cloud.api_server}/instance/register",
+        json={
+            "domain": "test.dui.nabu.casa",
+            "email": "test@nabucasa.inc",
+            "server": "rest-remote.nabu.casa",
+        },
+    )
+    aioclient_mock.get(
+        f"https://{cloud.api_server}/instance/domain",
+        json={
+            "domain": "test.dui.nabu.casa",
+            "email": "test@nabucasa.inc",
+            "server": "rest-remote.nabu.casa",
+            "alias": ["example.com"],
+            "additional_domains": ["new.ui.nabu.casa"],
+        },
+    )
+    aioclient_mock.post(
+        f"https://{cloud.api_server}/instance/snitun_token",
+        json={
+            "token": "test-token",
+            "server": "rest-remote.nabu.casa",
+            "valid": (utcnow() + timedelta(days=1)).timestamp(),
+            "throttling": 400,
+        },
+    )
+    aioclient_mock.post(
+        f"https://{cloud.api_server}/account/instance/resolve_dns_cname",
+        json=["test.dui.nabu.casa", "_acme-challenge.test.dui.nabu.casa"],
+    )
+    cloud.client.prop_remote_autostart = False
+    valid_acme_mock.expire_date = utcnow() + timedelta(days=25)
+    issued_domains: list[list[str]] = []
+
+    async def _issue() -> None:
+        issued_domains.append(valid_acme_mock.domains)
+
+    async def _sleep(seconds: float) -> None:
+        """Skip sleeping."""
+
+    valid_acme_mock.issue_certificate = _issue
+
+    with (
+        patch.object(
+            cloud.remote, "_recreate_backend", side_effect=asyncio.CancelledError
+        ),
+        patch("hass_nabucasa.remote.asyncio.sleep", side_effect=_sleep),
+    ):
+        await cloud.remote._certificate_handler()
+
+    assert issued_domains == [
+        [
+            "test.dui.nabu.casa",
+            "new.ui.nabu.casa",
+            "*.new.ui.nabu.casa",
+            "example.com",
+        ]
+    ]
+    assert not valid_acme_mock.call_reset
+
+
+@pytest.mark.parametrize(
+    "mockargs",
+    [
+        {"status": 404, "json": {"message": "Instance is not registered"}},
+        {"exc": TimeoutError()},
+    ],
+    ids=["not_registered", "timeout"],
+)
+async def test_refresh_certificate_domains_keeps_current_names(
+    cloud: Cloud,
+    valid_acme_mock: MockAcme,
+    aioclient_mock: AiohttpClientMocker,
+    mockargs: dict[str, Any],
+) -> None:
+    """Test the current names are kept when the domains can't be refreshed."""
+    aioclient_mock.get(f"https://{cloud.api_server}/instance/domain", **mockargs)
+    valid_acme_mock.domain = "test.dui.nabu.casa"
+    valid_acme_mock.aliases = ["example.com"]
+    cloud.remote._acme = valid_acme_mock
+
+    await cloud.remote._refresh_certificate_domains()
+
+    assert valid_acme_mock.aliases == ["example.com"]
+    assert valid_acme_mock.additional_domains == []
+
+
+async def test_refresh_certificate_domains_keeps_names_on_non_retryable_error(
+    cloud: Cloud,
+    valid_acme_mock: MockAcme,
+) -> None:
+    """Test a non-retryable API error doesn't escape the refresh."""
+    valid_acme_mock.domain = "test.dui.nabu.casa"
+    valid_acme_mock.aliases = ["example.com"]
+    cloud.remote._acme = valid_acme_mock
+
+    with patch.object(
+        cloud.instance,
+        "domain",
+        side_effect=CloudApiNonRetryableError("Subscription expired", code="expired"),
+    ):
+        await cloud.remote._refresh_certificate_domains()
+
+    assert valid_acme_mock.aliases == ["example.com"]
+    assert valid_acme_mock.additional_domains == []
+
+
+async def test_refresh_certificate_domains_skips_invalid_alias(
+    cloud: Cloud,
+    valid_acme_mock: MockAcme,
+    aioclient_mock: AiohttpClientMocker,
+) -> None:
+    """Test an alias with a bad DNS configuration is left out of the order."""
+    aioclient_mock.get(
+        f"https://{cloud.api_server}/instance/domain",
+        json={
+            "domain": "test.dui.nabu.casa",
+            "email": "test@nabucasa.inc",
+            "server": "rest-remote.nabu.casa",
+            "alias": ["example.com"],
+            "additional_domains": ["new.ui.nabu.casa"],
+        },
+    )
+    aioclient_mock.post(
+        f"https://{cloud.api_server}/account/instance/resolve_dns_cname",
+        json=[],
+    )
+    valid_acme_mock.domain = "test.dui.nabu.casa"
+    cloud.remote._acme = valid_acme_mock
+
+    await cloud.remote._refresh_certificate_domains()
+
+    assert valid_acme_mock.aliases == []
+    assert valid_acme_mock.additional_domains == ["new.ui.nabu.casa"]
+    assert cloud.remote.alias == ["example.com"]
+    assert cloud.remote.additional_domains == ["new.ui.nabu.casa"]
 
 
 def _make_cert(
@@ -2968,6 +3315,7 @@ async def test_certificate_handler_stops_on_client_certificate_error(
         ),
         patch.object(cloud.remote, "load_backend", side_effect=error),
         patch.object(cloud.remote, "_recreate_backend", side_effect=error),
+        patch.object(cloud.remote, "_refresh_certificate_domains"),
         patch.object(cloud.remote, "close_backend") as close_backend,
     ):
         await asyncio.wait_for(cloud.remote._certificate_handler(), timeout=1)

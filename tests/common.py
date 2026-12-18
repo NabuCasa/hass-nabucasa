@@ -244,12 +244,26 @@ class MockAcme:
 
         self.domain = None
         self.aliases = []
+        self.additional_domains = []
         self.email = "test@nabucasa.inc"
 
     @property
     def domains(self):
         """Return all domains."""
-        return [self.domain, *self.aliases]
+        return [
+            self.domain,
+            *(
+                name
+                for domain in self.additional_domains
+                for name in (domain, f"*.{domain}")
+            ),
+            *self.aliases,
+        ]
+
+    def update_domains(self, *, aliases, additional_domains):
+        """Set the names for the next certificate order."""
+        self.aliases = aliases
+        self.additional_domains = additional_domains
 
     def set_false(self):
         """Set certificate as not valid."""
@@ -316,6 +330,7 @@ class MockAcme:
         self.init_args = args
         self.init_kwargs = kwargs
         _, self.domain, self.aliases, *_ = args
+        self.additional_domains = kwargs.get("additional_domains") or []
         return self
 
 

@@ -44,6 +44,7 @@ type InstanceConnection = InstanceConnectionConnnected | InstanceConnectionDisco
 class InstanceRegistrationDetails(TypedDict):
     """Registration details from instance API."""
 
+    additional_domains: NotRequired[list[str]]
     alias: NotRequired[list[str]]
     domain: str
     email: str
@@ -123,6 +124,14 @@ class InstanceApi(ApiBase):
             action="remote_access_dns_challenge_set",
             jsondata={"txt": value},
         )
+
+    @api_exception_handler(InstanceApiError)
+    async def domain(self) -> InstanceRegistrationDetails:
+        """Get the stored registration without registering the instance again."""
+        details: InstanceRegistrationDetails = await self._call_cloud_api(
+            action="remote_access_domain",
+        )
+        return details
 
     @api_exception_handler(InstanceApiError)
     async def ping_targets(self) -> PingTargetsResponse:

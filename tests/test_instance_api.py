@@ -354,3 +354,36 @@ async def test_register_without_ping_result(
     ]
     assert len(register_calls) == 1
     assert register_calls[0][2] is None
+
+
+async def test_domain(
+    aioclient_mock: AiohttpClientMocker,
+    cloud: Cloud,
+):
+    """Test the domain endpoint returns the stored registration."""
+    details = {
+        "domain": "test.dui.nabu.casa",
+        "email": "test@nabucasa.inc",
+        "server": "rest-remote.nabu.casa",
+        "alias": ["example.com"],
+        "additional_domains": ["new.ui.nabu.casa"],
+    }
+    aioclient_mock.get(f"https://{cloud.api_server}/instance/domain", json=details)
+
+    assert await cloud.instance.domain() == details
+    assert aioclient_mock.mock_calls[-1][0] == "GET"
+
+
+async def test_domain_not_registered(
+    aioclient_mock: AiohttpClientMocker,
+    cloud: Cloud,
+):
+    """Test the domain endpoint raises when the instance isn't registered."""
+    aioclient_mock.get(
+        f"https://{cloud.api_server}/instance/domain",
+        status=404,
+        json={"message": "Instance is not registered"},
+    )
+
+    with pytest.raises(InstanceApiError):
+        await cloud.instance.domain()
