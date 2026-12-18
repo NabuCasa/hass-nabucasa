@@ -220,11 +220,24 @@ async def async_handle_cloud(
         async def _reconnect() -> None:
             """Reconnect after a random timeout."""
             await asyncio.sleep(random.randint(60, 7200))
+            # Remote access may have been turned off during the wait.
+            if not cloud.client.remote_autostart:
+                _LOGGER.debug("Not reconnecting remote access because it is turned off")
+                return
+            _LOGGER.warning(
+                "Reconnecting remote access, as requested remotely through"
+                " Home Assistant Link"
+            )
             await cloud.remote.disconnect(clear_snitun_token=True)
             await cloud.remote.connect()
 
-        # Reconnect to remote frontends
-        cloud.client.loop.create_task(_reconnect())
+        if cloud.client.remote_autostart:
+            cloud.client.loop.create_task(_reconnect())
+        else:
+            _LOGGER.debug(
+                "Ignoring the remote security evaluation because remote access"
+                " is turned off"
+            )
     elif action in ("user_notification", "critical_user_notification"):
         # Send user Notification
         cloud.client.user_message(
@@ -235,7 +248,26 @@ async def async_handle_cloud(
     elif action == "connect_remote":
         # A refused or disconnected remote connection is not retried, so the
         # cloud asks for a new attempt.
-        if cloud.client.remote_autostart:
+        if not cloud.client.remote_autostart:
+            _LOGGER.debug(
+                "Ignoring the remote connection request because remote access"
+                " is turned off"
+            )
+        elif payload.get("force_reconnect", False):
+            _LOGGER.warning(
+                "Reconnecting remote access, as requested remotely through"
+                " Home Assistant Link"
+            )
+            await cloud.remote.disconnect(clear_snitun_token=True)
+            if cloud.client.remote_autostart:
+                await cloud.remote.connect()
+        elif cloud.remote.is_connected:
+            _LOGGER.debug("Remote access is already connected")
+        else:
+            _LOGGER.warning(
+                "Connecting remote access, as requested remotely through"
+                " Home Assistant Link"
+            )
             await cloud.remote.connect()
     elif action == "create_repair_issue":
         # The cloud sends repairs about remote access, which do not concern
@@ -264,6 +296,11 @@ async def async_handle_remote_sni(
     payload: dict[str, Any],  # noqa: ARG001
 ) -> dict[str, Any]:
     """Handle remote UI requests for cloud."""
+    if not cloud.client.remote_autostart:
+        _LOGGER.warning(
+            "Turning remote access on, as requested remotely through"
+            " Home Assistant Link"
+        )
     await cloud.client.async_cloud_connect_update(True)
     return {"server": cloud.remote.snitun_server}
 
