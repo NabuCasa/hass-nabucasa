@@ -106,6 +106,8 @@ class AcmeHandler:
         aliases: list[str],
         email: str,
         status_callback: Callable[[CertificateStatus], None],
+        *,
+        additional_domains: list[str],
     ) -> None:
         """Initialize local ACME Handler."""
         self.cloud = cloud
@@ -118,6 +120,7 @@ class AcmeHandler:
 
         self._domain = domain
         self._aliases = aliases
+        self._additional_domains = additional_domains
         self._email = email
         self._status_callback = status_callback
 
@@ -146,9 +149,23 @@ class AcmeHandler:
         return self._aliases
 
     @property
+    def additional_domains(self) -> list[str]:
+        """Return the additional Nabu Casa domains of the instance."""
+        return self._additional_domains
+
+    @property
     def domains(self) -> list[str]:
         """Return the domains."""
-        return [self._domain, f"*.{self._domain}", *self._aliases]
+        return [
+            self._domain,
+            f"*.{self._domain}",
+            *(
+                name
+                for domain in self._additional_domains
+                for name in (domain, f"*.{domain}")
+            ),
+            *self._aliases,
+        ]
 
     @property
     def path_account_key(self) -> Path:

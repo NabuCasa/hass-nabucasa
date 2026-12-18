@@ -169,6 +169,7 @@ class RemoteUI:
         self._snitun_server: str | None = None
         self._instance_domain: str | None = None
         self._alias: list[str] | None = None
+        self._additional_domains: list[str] | None = None
         self._reconnect_task: asyncio.Task | None = None
         self._acme_task: asyncio.Task | None = None
         self._token: SniTunToken | None = None
@@ -242,6 +243,11 @@ class RemoteUI:
     def alias(self) -> list[str] | None:
         """Return alias."""
         return self._alias
+
+    @property
+    def additional_domains(self) -> list[str] | None:
+        """Return the additional Nabu Casa domains of the instance."""
+        return self._additional_domains
 
     @property
     def is_connected(self) -> bool:
@@ -328,6 +334,7 @@ class RemoteUI:
         domain: str,
         aliases: list[str],
         email: str,
+        additional_domains: list[str],
     ) -> AcmeHandler:
         """Generate a new ACME handler."""
         return AcmeHandler(
@@ -336,14 +343,24 @@ class RemoteUI:
             aliases,
             email,
             status_callback=self._update_certificate_status,
+            additional_domains=additional_domains,
         )
 
-    async def _recreate_acme(self, domain: str, aliases: list[str], email: str) -> None:
+    async def _recreate_acme(
+        self,
+        domain: str,
+        aliases: list[str],
+        email: str,
+        additional_domains: list[str],
+    ) -> None:
         """Recreate the acme client."""
         if self._acme:
             await self._acme.reset_acme()
         self._acme = self._generate_acme_handler(
-            domain=domain, aliases=aliases, email=email
+            domain=domain,
+            aliases=aliases,
+            email=email,
+            additional_domains=additional_domains,
         )
 
     async def _fetch_ping_results(self) -> list[PingResult] | None:
@@ -431,25 +448,40 @@ class RemoteUI:
         self._instance_domain = instance_domain
         self._snitun_server = server
         self._alias = data.get("alias", [])
+        self._additional_domains = data.get("additional_domains") or []
 
         aliases: list[str] = [*self._alias]
 
-        await self._prepare_certificate(instance_domain, aliases, email)
+        await self._prepare_certificate(
+            instance_domain,
+            aliases,
+            email,
+            additional_domains=[*self._additional_domains],
+        )
         return await self._start_tunnel()
 
     async def _prepare_certificate(
-        self, instance_domain: str, aliases: list[str], email: str
+        self,
+        instance_domain: str,
+        aliases: list[str],
+        email: str,
+        *,
+        additional_domains: list[str],
     ) -> None:
         """Load the certificate and issue a new one if there is no valid one.
 
         A valid certificate that is due for renewal is kept, so the tunnel can
         start with it, and renewed by the certificate handler loop.
+
+        Additional domains are Nabu Casa domains of the instance, so unlike
+        aliases they skip the custom domain DNS validation.
         """
         # Set instance details for certificate
         self._acme = self._generate_acme_handler(
             domain=instance_domain,
             aliases=aliases,
             email=email,
+            additional_domains=additional_domains,
         )
 
         # Load exists certificate
@@ -462,6 +494,10 @@ class RemoteUI:
             ca_domains.add(self._acme.common_name)
         # The wildcard is only added to new orders, its absence must not force one
         ca_domains.discard(f"*.{instance_domain}")
+        # Same for additional_domains
+        ca_domains -= {
+            name for domain in additional_domains for name in (domain, f"*.{domain}")
+        }
 
         if not self._acme.certificate_available or (
             ca_domains and ca_domains != {instance_domain, *aliases}
@@ -478,7 +514,12 @@ class RemoteUI:
                     "Invalid certificate found for: (%s)",
                     ",".join(ca_domains),
                 )
-            await self._recreate_acme(instance_domain, aliases, email)
+            await self._recreate_acme(
+                instance_domain,
+                aliases,
+                email,
+                additional_domains,
+            )
 
         self._info_loaded.set()
 
@@ -491,7 +532,12 @@ class RemoteUI:
                 await self._acme.issue_certificate()
             except (AcmeJWSVerificationError, AcmeClientError) as err:
                 if isinstance(err, AcmeJWSVerificationError):
-                    await self._recreate_acme(instance_domain, aliases, email)
+                    await self._recreate_acme(
+                        instance_domain,
+                        aliases,
+                        email,
+                        additional_domains,
+                    )
                 else:
                     _LOGGER.warning(
                         "Failed to issue certificate for %s: %s",
@@ -556,7 +602,10 @@ class RemoteUI:
                     const.MESSAGE_LOAD_CERTIFICATE_FAILURE,
                 )
                 await self._recreate_acme(
-                    self._acme.domain, self._acme.aliases, self._acme.email
+                    self._acme.domain,
+                    self._acme.aliases,
+                    self._acme.email,
+                    self._acme.additional_domains,
                 )
             self._update_certificate_status(CertificateStatus.SSL_CONTEXT_ERROR)
             return False
@@ -604,6 +653,7 @@ class RemoteUI:
         self._token = None
         self._instance_domain = None
         self._alias = None
+        self._additional_domains = None
         self._snitun_server = None
 
         self.cloud.client.dispatcher_message(const.DISPATCH_REMOTE_BACKEND_DOWN)
@@ -826,7 +876,10 @@ class RemoteUI:
                     )
                     self._update_certificate_status(CertificateStatus.RENEWAL_FAILED)
                     await self._recreate_acme(
-                        self._acme.domain, self._acme.aliases, self._acme.email
+                        self._acme.domain,
+                        self._acme.aliases,
+                        self._acme.email,
+                        self._acme.additional_domains,
                     )
                     await self._recreate_backend()
                 except AcmeClientError as err:
@@ -986,6 +1039,7 @@ class RemoteUI:
             self._acme.domain,
             [alias for alias in self._acme.aliases if alias not in bad_alias],
             self._acme.email,
+            additional_domains=self._acme.additional_domains,
         )
         return CertificateRenewalStatus.RENEWAL_OVERDUE
 

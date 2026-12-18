@@ -44,6 +44,7 @@ type InstanceConnection = InstanceConnectionConnnected | InstanceConnectionDisco
 class InstanceRegistrationDetails(TypedDict):
     """Registration details from instance API."""
 
+    additional_domains: NotRequired[list[str]]
     alias: NotRequired[list[str]]
     domain: str
     email: str
