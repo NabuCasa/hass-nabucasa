@@ -21,6 +21,7 @@ from snitun.utils.aiohttp_client import SniTunClientAioHttp
 from . import const, utils
 from .accounts_api import AccountsApiError
 from .acme import AcmeClientError, AcmeHandler, AcmeJWSVerificationError
+from .api import CloudApiError
 from .const import (
     DISPATCH_CERTIFICATE_STATUS,
     CertificateStatus,
@@ -950,7 +951,7 @@ class RemoteUI:
         try:
             async with asyncio.timeout(30):
                 data = await self.cloud.instance.domain()
-        except (TimeoutError, InstanceApiError) as err:
+        except (TimeoutError, CloudApiError) as err:
             _LOGGER.debug("Unable to refresh the domains before renewal: %s", err)
             return
 
