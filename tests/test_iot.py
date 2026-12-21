@@ -420,6 +420,30 @@ async def test_handling_core_messages_connect_remote(
     )
 
 
+async def test_handling_core_messages_connect_remote_turned_off_disconnecting(
+    cloud_mock_iot,
+):
+    """Test a forced reconnect is skipped if remote is turned off meanwhile."""
+    cloud_mock_iot.client.prop_remote_autostart = True
+
+    async def _turn_off(**kwargs):
+        cloud_mock_iot.client.prop_remote_autostart = False
+
+    remote = Mock(
+        connect=AsyncMock(),
+        disconnect=AsyncMock(side_effect=_turn_off),
+        is_connected=True,
+    )
+    cloud_mock_iot.remote = remote
+
+    await iot.async_handle_cloud(
+        cloud_mock_iot,
+        {"action": "connect_remote", "force_reconnect": True},
+    )
+
+    assert remote.mock_calls == [call.disconnect(clear_snitun_token=True)]
+
+
 async def test_handling_core_messages_create_repair_issue(cloud_mock_iot):
     """Test creating a repair issue with the text from the cloud."""
     cloud_mock_iot.client.async_create_repair_issue = AsyncMock()
@@ -569,3 +593,26 @@ async def test_handling_core_messages_evaluate_remote_security_turned_off(
     cloud_mock_iot.remote.disconnect.assert_not_called()
     cloud_mock_iot.remote.connect.assert_not_called()
     assert "Reconnecting remote access" not in caplog.text
+
+
+async def test_handling_core_messages_evaluate_remote_security_turned_off_disconnecting(
+    cloud_mock_iot,
+):
+    """Test the reconnect is skipped if remote is turned off while disconnecting."""
+    cloud_mock_iot.client.prop_remote_autostart = True
+
+    async def _turn_off(**kwargs):
+        cloud_mock_iot.client.prop_remote_autostart = False
+
+    cloud_mock_iot.remote.connect = AsyncMock()
+    cloud_mock_iot.remote.disconnect = AsyncMock(side_effect=_turn_off)
+
+    with patch("hass_nabucasa.iot.random.randint", return_value=0):
+        await iot.async_handle_cloud(
+            cloud_mock_iot,
+            {"action": "evaluate_remote_security"},
+        )
+        await asyncio.sleep(0.1)
+
+    cloud_mock_iot.remote.disconnect.assert_awaited_once_with(clear_snitun_token=True)
+    cloud_mock_iot.remote.connect.assert_not_called()

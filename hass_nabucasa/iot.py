@@ -229,7 +229,8 @@ async def async_handle_cloud(
                 " Home Assistant Link"
             )
             await cloud.remote.disconnect(clear_snitun_token=True)
-            await cloud.remote.connect()
+            if cloud.client.remote_autostart:
+                await cloud.remote.connect()
 
         if cloud.client.remote_autostart:
             cloud.client.loop.create_task(_reconnect())
