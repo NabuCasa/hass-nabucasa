@@ -33,7 +33,7 @@ version-resolver:
       - 'bugfix'
       - 'dependencies'
       - 'version:patch'
-change-template: '- #$NUMBER $TITLE @$AUTHOR'
+change-template: '- $CHANGE_REFERENCE $CHANGE_TITLE $CHANGE_AUTHORS'
 sort-direction: ascending
 template: |
   ## What's Changed
