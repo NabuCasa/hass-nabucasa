@@ -19,6 +19,7 @@ from hass_nabucasa.acme import (
     AcmeNabuCasaError,
     _raise_if_jws_verification_failed,
 )
+from hass_nabucasa.api import CloudApiNonRetryableError
 from hass_nabucasa.instance_api import InstanceApiError
 
 from .common import FreezeTimeFixture
@@ -599,8 +600,12 @@ async def test_acme_handler_issue_certificate_replaces_loaded_certificate(
 
 @pytest.mark.parametrize(
     "error",
-    [TimeoutError(), InstanceApiError("Failed to fetch: (500) ")],
-    ids=["timeout", "api-error"],
+    [
+        TimeoutError(),
+        InstanceApiError("Failed to fetch: (500) "),
+        CloudApiNonRetryableError("Subscription expired", code="expired"),
+    ],
+    ids=["timeout", "api-error", "coded-api-error"],
 )
 async def test_acme_handler_issue_certificate_skips_cleanup_without_record(
     cloud: Cloud,
@@ -636,6 +641,14 @@ async def test_acme_handler_issue_certificate_skips_cleanup_without_record(
 
 
 @pytest.mark.parametrize(
+    "cleanup_error",
+    [
+        InstanceApiError("Failed to fetch: (500) "),
+        CloudApiNonRetryableError("Subscription expired", code="expired"),
+    ],
+    ids=["api-error", "coded-api-error"],
+)
+@pytest.mark.parametrize(
     ("answer_error", "expectation"),
     [
         (None, nullcontext()),
@@ -651,6 +664,7 @@ async def test_acme_handler_issue_certificate_cleanup_api_error(
     caplog: pytest.LogCaptureFixture,
     answer_error: Exception | None,
     expectation: AbstractContextManager,
+    cleanup_error: Exception,
 ) -> None:
     """Test a failed DNS record cleanup is logged without changing the outcome."""
     handler = AcmeHandler(cloud, "test.example.com", [], "test@example.com", Mock())
@@ -670,7 +684,7 @@ async def test_acme_handler_issue_certificate_cleanup_api_error(
         patch.object(
             cloud.instance,
             "cleanup_dns_challenge_record",
-            AsyncMock(side_effect=InstanceApiError("Failed to fetch: (500) ")),
+            AsyncMock(side_effect=cleanup_error),
         ),
         patch("hass_nabucasa.acme.asyncio.sleep", AsyncMock()),
         expectation,
