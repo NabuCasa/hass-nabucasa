@@ -3057,8 +3057,15 @@ async def test_certificate_handler_refreshes_domains_before_renewal(
     [
         {"status": 404, "json": {"message": "Instance is not registered"}},
         {"exc": TimeoutError()},
+        {"json": {"alias": ["new.example.com"]}},
+        {
+            "json": {
+                "domain": "test.dui.nabu.casa",
+                "additional_domains": "new.ui.nabu.casa",
+            }
+        },
     ],
-    ids=["not_registered", "timeout"],
+    ids=["not_registered", "timeout", "missing_domain", "invalid_additional_domains"],
 )
 async def test_refresh_certificate_domains_keeps_current_names(
     cloud: Cloud,
@@ -3096,6 +3103,64 @@ async def test_refresh_certificate_domains_keeps_names_on_non_retryable_error(
 
     assert valid_acme_mock.aliases == ["example.com"]
     assert valid_acme_mock.additional_domains == []
+
+
+async def test_refresh_certificate_domains_keeps_names_on_unexpected_error(
+    cloud: Cloud,
+    valid_acme_mock: MockAcme,
+    aioclient_mock: AiohttpClientMocker,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Test an unexpected error doesn't escape the refresh."""
+    aioclient_mock.get(
+        f"https://{cloud.api_server}/instance/domain",
+        json={
+            "domain": "test.dui.nabu.casa",
+            "alias": ["new.example.com"],
+            "additional_domains": ["new.ui.nabu.casa"],
+        },
+    )
+    valid_acme_mock.domain = "test.dui.nabu.casa"
+    valid_acme_mock.aliases = ["example.com"]
+    cloud.remote._acme = valid_acme_mock
+
+    with patch.object(
+        cloud.remote,
+        "_custom_domain_dns_configuration_is_valid",
+        side_effect=RuntimeError("boom"),
+    ):
+        await cloud.remote._refresh_certificate_domains()
+
+    assert valid_acme_mock.aliases == ["example.com"]
+    assert valid_acme_mock.additional_domains == []
+    assert "Unexpected error refreshing the domains before renewal" in caplog.text
+
+
+async def test_refresh_certificate_domains_accepts_null_lists(
+    cloud: Cloud,
+    valid_acme_mock: MockAcme,
+    aioclient_mock: AiohttpClientMocker,
+) -> None:
+    """Test null alias and additional domains clear the names."""
+    aioclient_mock.get(
+        f"https://{cloud.api_server}/instance/domain",
+        json={
+            "domain": "test.dui.nabu.casa",
+            "alias": None,
+            "additional_domains": None,
+        },
+    )
+    valid_acme_mock.domain = "test.dui.nabu.casa"
+    valid_acme_mock.aliases = ["example.com"]
+    valid_acme_mock.additional_domains = ["old.ui.nabu.casa"]
+    cloud.remote._acme = valid_acme_mock
+
+    await cloud.remote._refresh_certificate_domains()
+
+    assert valid_acme_mock.aliases == []
+    assert valid_acme_mock.additional_domains == []
+    assert cloud.remote.alias == []
+    assert cloud.remote.additional_domains == []
 
 
 async def test_refresh_certificate_domains_skips_invalid_alias(

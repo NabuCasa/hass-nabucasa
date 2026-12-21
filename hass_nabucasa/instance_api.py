@@ -6,10 +6,24 @@ import logging
 from typing import Literal, NotRequired, TypedDict
 
 from aiohttp import hdrs
+import voluptuous as vol
 
 from .api import ApiBase, CloudApiError, api_exception_handler
 
 _LOGGER = logging.getLogger(__name__)
+
+DOMAIN_SCHEMA = vol.Schema(
+    {
+        vol.Required("domain"): str,
+        vol.Optional("alias", default=list): vol.All(
+            vol.Any(None, [str]), lambda value: value or []
+        ),
+        vol.Optional("additional_domains", default=list): vol.All(
+            vol.Any(None, [str]), lambda value: value or []
+        ),
+    },
+    extra=vol.REMOVE_EXTRA,
+)
 
 
 class InstanceApiError(CloudApiError):
@@ -49,6 +63,14 @@ class InstanceRegistrationDetails(TypedDict):
     domain: str
     email: str
     server: str
+
+
+class InstanceDomainDetails(TypedDict):
+    """Certificate names of the instance from instance API."""
+
+    additional_domains: list[str]
+    alias: list[str]
+    domain: str
 
 
 class InstanceSnitunTokenDetails(TypedDict):
@@ -126,10 +148,11 @@ class InstanceApi(ApiBase):
         )
 
     @api_exception_handler(InstanceApiError)
-    async def domain(self) -> InstanceRegistrationDetails:
-        """Get the stored registration without registering the instance again."""
-        details: InstanceRegistrationDetails = await self._call_cloud_api(
+    async def domain(self) -> InstanceDomainDetails:
+        """Get the certificate names without registering the instance again."""
+        details: InstanceDomainDetails = await self._call_cloud_api(
             action="remote_access_domain",
+            schema=DOMAIN_SCHEMA,
         )
         return details
 

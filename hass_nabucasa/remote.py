@@ -951,25 +951,29 @@ class RemoteUI:
         try:
             async with asyncio.timeout(30):
                 data = await self.cloud.instance.domain()
+
+            if data["domain"] != self._acme.domain:
+                _LOGGER.info(
+                    "Instance domain change not supported, "
+                    "renewing with the current names"
+                )
+                return
+
+            alias = data["alias"]
+            additional_domains = data["additional_domains"]
+            aliases = [
+                custom_domain
+                for custom_domain in alias
+                if await self._custom_domain_dns_configuration_is_valid(
+                    self._acme.domain, custom_domain
+                )
+            ]
         except (TimeoutError, CloudApiError) as err:
             _LOGGER.debug("Unable to refresh the domains before renewal: %s", err)
             return
-
-        if data["domain"] != self._acme.domain:
-            _LOGGER.info(
-                "Instance domain change not supported, renewing with the current names"
-            )
+        except Exception:  # pylint: disable=broad-except
+            _LOGGER.exception("Unexpected error refreshing the domains before renewal")
             return
-
-        alias = data.get("alias", [])
-        additional_domains = data.get("additional_domains") or []
-        aliases = [
-            custom_domain
-            for custom_domain in alias
-            if await self._custom_domain_dns_configuration_is_valid(
-                self._acme.domain, custom_domain
-            )
-        ]
 
         self._alias = alias
         self._additional_domains = additional_domains

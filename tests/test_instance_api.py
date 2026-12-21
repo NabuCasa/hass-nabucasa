@@ -360,18 +360,47 @@ async def test_domain(
     aioclient_mock: AiohttpClientMocker,
     cloud: Cloud,
 ):
-    """Test the domain endpoint returns the stored registration."""
-    details = {
+    """Test the domain endpoint returns only the certificate names."""
+    aioclient_mock.get(
+        f"https://{cloud.api_server}/instance/domain",
+        json={
+            "domain": "test.dui.nabu.casa",
+            "email": "test@nabucasa.inc",
+            "server": "rest-remote.nabu.casa",
+            "alias": ["example.com"],
+            "additional_domains": ["new.ui.nabu.casa"],
+        },
+    )
+
+    assert await cloud.instance.domain() == {
         "domain": "test.dui.nabu.casa",
-        "email": "test@nabucasa.inc",
-        "server": "rest-remote.nabu.casa",
         "alias": ["example.com"],
         "additional_domains": ["new.ui.nabu.casa"],
     }
-    aioclient_mock.get(f"https://{cloud.api_server}/instance/domain", json=details)
-
-    assert await cloud.instance.domain() == details
     assert aioclient_mock.mock_calls[-1][0] == "GET"
+
+
+@pytest.mark.parametrize(
+    "lists",
+    [{}, {"alias": None, "additional_domains": None}],
+    ids=["missing", "null"],
+)
+async def test_domain_empty_lists(
+    aioclient_mock: AiohttpClientMocker,
+    cloud: Cloud,
+    lists: dict[str, Any],
+):
+    """Test a missing or null list is returned as an empty one."""
+    aioclient_mock.get(
+        f"https://{cloud.api_server}/instance/domain",
+        json={"domain": "test.dui.nabu.casa", **lists},
+    )
+
+    assert await cloud.instance.domain() == {
+        "domain": "test.dui.nabu.casa",
+        "alias": [],
+        "additional_domains": [],
+    }
 
 
 async def test_domain_not_registered(
@@ -386,4 +415,25 @@ async def test_domain_not_registered(
     )
 
     with pytest.raises(InstanceApiError):
+        await cloud.instance.domain()
+
+
+@pytest.mark.parametrize(
+    "details",
+    [
+        {"alias": ["example.com"]},
+        {"domain": "test.dui.nabu.casa", "additional_domains": "new.ui.nabu.casa"},
+        {"domain": "test.dui.nabu.casa", "alias": [1]},
+    ],
+    ids=["missing_domain", "additional_domains_not_list", "alias_not_strings"],
+)
+async def test_domain_invalid_response(
+    aioclient_mock: AiohttpClientMocker,
+    cloud: Cloud,
+    details: dict[str, Any],
+):
+    """Test the domain endpoint raises on an invalid response."""
+    aioclient_mock.get(f"https://{cloud.api_server}/instance/domain", json=details)
+
+    with pytest.raises(InstanceApiError, match="Invalid response"):
         await cloud.instance.domain()
