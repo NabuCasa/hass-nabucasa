@@ -7,6 +7,7 @@ from aiohttp import WSMsgType
 import pytest
 
 from hass_nabucasa import iot, iot_base
+from hass_nabucasa.client import RemoteActivationNotAllowed
 
 
 @pytest.fixture
@@ -237,14 +238,39 @@ async def test_handler_system(cloud_mock):
     assert resp == {"test": 5}
 
 
-async def test_handler_remote_sni(cloud_mock):
-    """Test handler Webhook."""
+@pytest.mark.parametrize(
+    ("remote_autostart", "warned"),
+    [(False, True), (True, False)],
+)
+async def test_handler_remote_sni(cloud_mock, caplog, remote_autostart, warned):
+    """Test handler Webhook, warning when it turns remote access on."""
+    cloud_mock.client.prop_remote_autostart = remote_autostart
     assert not cloud_mock.client.pref_should_connect
     cloud_mock.remote.snitun_server = "1.1.1.1"
     resp = await iot.async_handle_remote_sni(cloud_mock, {"ip_address": "8.8.8.8"})
 
     assert cloud_mock.client.pref_should_connect
     assert resp == {"server": "1.1.1.1"}
+    assert (
+        "Turning remote access on, as requested remotely through Home Assistant Link"
+        in caplog.text
+    ) is warned
+
+
+async def test_handler_remote_sni_not_allowed(cloud_mock, caplog):
+    """Test the request is logged even when remote activation is refused."""
+    cloud_mock.client.prop_remote_autostart = False
+    cloud_mock.client.async_cloud_connect_update = AsyncMock(
+        side_effect=RemoteActivationNotAllowed
+    )
+
+    with pytest.raises(RemoteActivationNotAllowed):
+        await iot.async_handle_remote_sni(cloud_mock, {"ip_address": "8.8.8.8"})
+
+    assert (
+        "Turning remote access on, as requested remotely through Home Assistant Link"
+        in caplog.text
+    )
 
 
 async def test_handler_remote_sni_action(cloud_mock):
@@ -331,21 +357,91 @@ async def test_handling_core_messages_remote_disconnect(cloud_mock_iot):
 
 
 @pytest.mark.parametrize(
-    ("remote_autostart", "connect_calls"),
-    [(True, 1), (False, 0)],
+    ("remote_autostart", "is_connected", "payload", "expected_calls", "warning"),
+    [
+        pytest.param(
+            True,
+            False,
+            {},
+            [call.connect()],
+            "Connecting remote access",
+            id="connect",
+        ),
+        pytest.param(True, True, {}, [], None, id="already_connected"),
+        pytest.param(
+            True,
+            True,
+            {"force_reconnect": True},
+            [call.disconnect(clear_snitun_token=True), call.connect()],
+            "Reconnecting remote access",
+            id="force_reconnect",
+        ),
+        pytest.param(False, False, {}, [], None, id="remote_off"),
+        pytest.param(
+            False,
+            True,
+            {"force_reconnect": True},
+            [],
+            None,
+            id="remote_off_force_reconnect",
+        ),
+    ],
 )
 async def test_handling_core_messages_connect_remote(
-    cloud_mock_iot, remote_autostart, connect_calls
+    cloud_mock_iot,
+    caplog,
+    remote_autostart,
+    is_connected,
+    payload,
+    expected_calls,
+    warning,
 ):
     """Test connecting remote only when the user has remote access enabled."""
-    cloud_mock_iot.remote.connect = AsyncMock()
+    remote = Mock(
+        connect=AsyncMock(), disconnect=AsyncMock(), is_connected=is_connected
+    )
+    cloud_mock_iot.remote = remote
     cloud_mock_iot.client.prop_remote_autostart = remote_autostart
 
     await iot.async_handle_cloud(
         cloud_mock_iot,
-        {"action": "connect_remote"},
+        {"action": "connect_remote", **payload},
     )
-    assert len(cloud_mock_iot.remote.connect.mock_calls) == connect_calls
+    assert remote.mock_calls == expected_calls
+    warnings = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelname == "WARNING"
+    ]
+    assert warnings == (
+        [f"{warning}, as requested remotely through Home Assistant Link"]
+        if warning
+        else []
+    )
+
+
+async def test_handling_core_messages_connect_remote_turned_off_disconnecting(
+    cloud_mock_iot,
+):
+    """Test a forced reconnect is skipped if remote is turned off meanwhile."""
+    cloud_mock_iot.client.prop_remote_autostart = True
+
+    async def _turn_off(**kwargs):
+        cloud_mock_iot.client.prop_remote_autostart = False
+
+    remote = Mock(
+        connect=AsyncMock(),
+        disconnect=AsyncMock(side_effect=_turn_off),
+        is_connected=True,
+    )
+    cloud_mock_iot.remote = remote
+
+    await iot.async_handle_cloud(
+        cloud_mock_iot,
+        {"action": "connect_remote", "force_reconnect": True},
+    )
+
+    assert remote.mock_calls == [call.disconnect(clear_snitun_token=True)]
 
 
 @pytest.mark.parametrize(
@@ -457,7 +553,7 @@ async def test_handling_core_messages_update_core(cloud_mock_iot, payload, backu
     assert response == {"result": "updating"}
 
 
-async def test_handling_core_messages_evaluate_remote_security(cloud_mock_iot):
+async def test_handling_core_messages_evaluate_remote_security(cloud_mock_iot, caplog):
     """Test handling core messages."""
     cloud_mock_iot.remote.connect = AsyncMock()
     cloud_mock_iot.remote.disconnect = AsyncMock()
@@ -472,3 +568,72 @@ async def test_handling_core_messages_evaluate_remote_security(cloud_mock_iot):
     assert cloud_mock_iot.remote.disconnect.call_count == 1
     assert cloud_mock_iot.remote.disconnect.call_args == call(clear_snitun_token=True)
     assert cloud_mock_iot.remote.connect.call_count == 1
+    assert (
+        "Reconnecting remote access, as requested remotely through Home Assistant Link"
+        in caplog.text
+    )
+
+
+async def test_handling_core_messages_evaluate_remote_security_remote_off(
+    cloud_mock_iot, caplog
+):
+    """Test the remote security evaluation does not turn remote access on."""
+    cloud_mock_iot.client.prop_remote_autostart = False
+    cloud_mock_iot.remote.connect = AsyncMock()
+    cloud_mock_iot.remote.disconnect = AsyncMock()
+
+    with patch("hass_nabucasa.iot.random.randint", return_value=0):
+        await iot.async_handle_cloud(
+            cloud_mock_iot,
+            {"action": "evaluate_remote_security"},
+        )
+        await asyncio.sleep(0.1)
+
+    cloud_mock_iot.remote.disconnect.assert_not_called()
+    cloud_mock_iot.remote.connect.assert_not_called()
+    assert "Reconnecting remote access" not in caplog.text
+
+
+async def test_handling_core_messages_evaluate_remote_security_turned_off(
+    cloud_mock_iot, caplog
+):
+    """Test the reconnect is skipped when remote access is turned off meanwhile."""
+    cloud_mock_iot.client.prop_remote_autostart = True
+    cloud_mock_iot.remote.connect = AsyncMock()
+    cloud_mock_iot.remote.disconnect = AsyncMock()
+
+    with patch("hass_nabucasa.iot.random.randint", return_value=0):
+        await iot.async_handle_cloud(
+            cloud_mock_iot,
+            {"action": "evaluate_remote_security"},
+        )
+        # The reconnect task has not started yet, so this happens during the wait.
+        cloud_mock_iot.client.prop_remote_autostart = False
+        await asyncio.sleep(0.1)
+
+    cloud_mock_iot.remote.disconnect.assert_not_called()
+    cloud_mock_iot.remote.connect.assert_not_called()
+    assert "Reconnecting remote access" not in caplog.text
+
+
+async def test_handling_core_messages_evaluate_remote_security_turned_off_disconnecting(
+    cloud_mock_iot,
+):
+    """Test the reconnect is skipped if remote is turned off while disconnecting."""
+    cloud_mock_iot.client.prop_remote_autostart = True
+
+    async def _turn_off(**kwargs):
+        cloud_mock_iot.client.prop_remote_autostart = False
+
+    cloud_mock_iot.remote.connect = AsyncMock()
+    cloud_mock_iot.remote.disconnect = AsyncMock(side_effect=_turn_off)
+
+    with patch("hass_nabucasa.iot.random.randint", return_value=0):
+        await iot.async_handle_cloud(
+            cloud_mock_iot,
+            {"action": "evaluate_remote_security"},
+        )
+        await asyncio.sleep(0.1)
+
+    cloud_mock_iot.remote.disconnect.assert_awaited_once_with(clear_snitun_token=True)
+    cloud_mock_iot.remote.connect.assert_not_called()
