@@ -2593,6 +2593,7 @@ async def test_certificate_handler_keeps_error_status_when_reload_fails(
             "_certificate_renewal_status",
             return_value=CertificateRenewalStatus.RENEWAL_OVERDUE,
         ),
+        patch.object(cloud.remote, "_create_context", side_effect=SSLError),
         patch.object(cloud.remote, "_recreate_backend", side_effect=_recreate_backend),
         patch.object(cloud.remote, "close_backend"),
     ):
@@ -2662,7 +2663,7 @@ async def test_certificate_handler_renews_due_certificate_after_start(
 
     with (
         patch.object(
-            cloud.remote, "_recreate_backend", side_effect=asyncio.CancelledError
+            cloud.remote, "_reload_certificate", side_effect=asyncio.CancelledError
         ),
         patch("hass_nabucasa.remote.asyncio.sleep", side_effect=_sleep),
     ):
@@ -2671,6 +2672,114 @@ async def test_certificate_handler_renews_due_certificate_after_start(
     assert tunnel_started_before_issue == [True]
     assert sleeps == []
     assert cloud.client.mock_user == []
+
+
+async def test_certificate_handler_reloads_renewed_certificate_without_restart(
+    cloud: Cloud,
+    valid_acme_mock: MockAcme,
+    aioclient_mock: AiohttpClientMocker,
+    snitun_mock: MockSnitun,
+    ignore_context: Mock,
+) -> None:
+    """Test a renewed certificate is served without restarting the tunnel."""
+    _register_instance(cloud, aioclient_mock)
+    cloud.client.prop_remote_autostart = False
+    valid_acme_mock.expire_date = utcnow() + timedelta(days=25)
+    context = Mock()
+    ignore_context.return_value = context
+    status_after_renewal: list[CertificateStatus | None] = []
+
+    async def _sleep(_seconds: float) -> None:
+        status_after_renewal.append(cloud.remote.certificate_status)
+        raise asyncio.CancelledError
+
+    with patch("hass_nabucasa.remote.asyncio.sleep", side_effect=_sleep):
+        await cloud.remote._certificate_handler()
+
+    assert valid_acme_mock.call_issue
+    assert snitun_mock.ssl_contexts == [context]
+    assert status_after_renewal == [CertificateStatus.READY]
+    register_calls = [
+        call for call in aioclient_mock.mock_calls if "register" in str(call[1])
+    ]
+    assert len(register_calls) == 1
+
+
+async def test_reload_certificate_updates_running_tunnel(
+    cloud: Cloud,
+    ignore_context: Mock,
+) -> None:
+    """Test reloading the certificate swaps the context of the running tunnel."""
+    context = Mock()
+    ignore_context.return_value = context
+    cloud.remote._snitun = Mock()
+
+    with patch.object(cloud.remote, "_recreate_backend") as recreate_backend:
+        assert await cloud.remote._reload_certificate()
+
+    cloud.remote._snitun.update_ssl_context.assert_called_once_with(context)
+    recreate_backend.assert_not_called()
+
+
+@pytest.mark.parametrize("recreated", [True, False])
+@pytest.mark.parametrize(
+    "error", [SSLError("KEY_VALUES_MISMATCH"), FileNotFoundError("fullchain")]
+)
+async def test_reload_certificate_recreates_backend_on_context_error(
+    cloud: Cloud,
+    ignore_context: Mock,
+    error: Exception,
+    recreated: bool,
+) -> None:
+    """Test the backend is recreated if the certificate can't be loaded."""
+    ignore_context.side_effect = error
+    snitun = Mock()
+    cloud.remote._snitun = snitun
+
+    with patch.object(
+        cloud.remote, "_recreate_backend", return_value=recreated
+    ) as recreate_backend:
+        assert await cloud.remote._reload_certificate() is recreated
+
+    recreate_backend.assert_awaited_once()
+    snitun.update_ssl_context.assert_not_called()
+
+
+async def test_reload_certificate_raises_client_certificate_error(
+    cloud: Cloud,
+    ignore_context: Mock,
+) -> None:
+    """Test a client CA error is reported and raised without recreating."""
+    ignore_context.side_effect = RemoteClientCertificateError("No client CA")
+    snitun = Mock()
+    cloud.remote._snitun = snitun
+
+    with (
+        patch.object(cloud.remote, "_recreate_backend") as recreate_backend,
+        pytest.raises(RemoteClientCertificateError),
+    ):
+        await cloud.remote._reload_certificate()
+
+    recreate_backend.assert_not_called()
+    snitun.update_ssl_context.assert_not_called()
+    assert cloud.remote.certificate_status is CertificateStatus.SSL_CLIENT_CONTEXT_ERROR
+    assert [issue["identifier"] for issue in cloud.client.mock_repairs] == [
+        "remote_client_certificate_error"
+    ]
+
+
+async def test_reload_certificate_without_tunnel_recreates_backend(
+    cloud: Cloud,
+    ignore_context: Mock,
+) -> None:
+    """Test the backend is recreated if there is no tunnel to reload."""
+    with patch.object(
+        cloud.remote, "_recreate_backend", return_value=True
+    ) as recreate_backend:
+        assert await cloud.remote._reload_certificate()
+
+    recreate_backend.assert_awaited_once()
+    ignore_context.assert_not_called()
 
 
 def _make_cert(
@@ -2967,6 +3076,7 @@ async def test_certificate_handler_stops_on_client_certificate_error(
             return_value=CertificateRenewalStatus.RENEWAL_OVERDUE,
         ),
         patch.object(cloud.remote, "load_backend", side_effect=error),
+        patch.object(cloud.remote, "_create_context", side_effect=error),
         patch.object(cloud.remote, "_recreate_backend", side_effect=error),
         patch.object(cloud.remote, "close_backend") as close_backend,
     ):
