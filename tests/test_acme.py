@@ -19,6 +19,7 @@ from hass_nabucasa.acme import (
     AcmeNabuCasaError,
     _raise_if_jws_verification_failed,
 )
+from hass_nabucasa.instance_api import InstanceApiError
 
 from .common import FreezeTimeFixture
 
@@ -596,11 +597,20 @@ async def test_acme_handler_issue_certificate_replaces_loaded_certificate(
     assert handler._ari_next_check is None
 
 
+@pytest.mark.parametrize(
+    "error",
+    [TimeoutError(), InstanceApiError("Failed to fetch: (500) ")],
+    ids=["timeout", "api-error"],
+)
 async def test_acme_handler_issue_certificate_skips_cleanup_without_record(
     cloud: Cloud,
+    error: Exception,
 ) -> None:
-    """Test issue_certificate skips cleanup when no DNS record was published."""
-    handler = AcmeHandler(cloud, "test.example.com", [], "test@example.com", Mock())
+    """Test a failed DNS record publish fails the issue without a cleanup."""
+    status_callback = Mock()
+    handler = AcmeHandler(
+        cloud, "test.example.com", [], "test@example.com", status_callback
+    )
     handler._acme_client = Mock()
 
     with (
@@ -612,7 +622,7 @@ async def test_acme_handler_issue_certificate_skips_cleanup_without_record(
         patch.object(
             cloud.instance,
             "create_dns_challenge_record",
-            AsyncMock(side_effect=TimeoutError),
+            AsyncMock(side_effect=error),
         ),
         patch.object(
             cloud.instance, "cleanup_dns_challenge_record", AsyncMock()
@@ -622,6 +632,52 @@ async def test_acme_handler_issue_certificate_skips_cleanup_without_record(
         await handler.issue_certificate()
 
     mock_cleanup.assert_not_awaited()
+    status_callback.assert_any_call(CertificateStatus.CHALLENGE_DNS_FAILED)
+
+
+@pytest.mark.parametrize(
+    ("answer_error", "expectation"),
+    [
+        (None, nullcontext()),
+        (
+            AcmeChallengeError("boom"),
+            pytest.raises(AcmeChallengeError, match="boom"),
+        ),
+    ],
+    ids=["issued", "answer-failed"],
+)
+async def test_acme_handler_issue_certificate_cleanup_api_error(
+    cloud: Cloud,
+    caplog: pytest.LogCaptureFixture,
+    answer_error: Exception | None,
+    expectation: AbstractContextManager,
+) -> None:
+    """Test a failed DNS record cleanup is logged without changing the outcome."""
+    handler = AcmeHandler(cloud, "test.example.com", [], "test@example.com", Mock())
+    handler._acme_client = Mock()
+
+    with (
+        patch.object(handler, "_generate_csr"),
+        patch.object(handler, "_create_order"),
+        patch.object(
+            handler, "_start_challenge", return_value=[Mock(validation="first")]
+        ),
+        patch.object(handler, "_answer_challenge", side_effect=answer_error),
+        patch.object(handler, "_wait_for_authorization"),
+        patch.object(handler, "_finish_challenge"),
+        patch.object(handler, "load_certificate", AsyncMock()),
+        patch.object(cloud.instance, "create_dns_challenge_record", AsyncMock()),
+        patch.object(
+            cloud.instance,
+            "cleanup_dns_challenge_record",
+            AsyncMock(side_effect=InstanceApiError("Failed to fetch: (500) ")),
+        ),
+        patch("hass_nabucasa.acme.asyncio.sleep", AsyncMock()),
+        expectation,
+    ):
+        await handler.issue_certificate()
+
+    assert "Failed to clean up challenge from Nabu Casa DNS!" in caplog.text
 
 
 @pytest.mark.parametrize(
