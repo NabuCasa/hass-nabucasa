@@ -124,6 +124,14 @@ class CertificateStatus(StrEnum):
     VALIDATING = "validating"
 
 
+class RepairSeverity(StrEnum):
+    """Severity of a repair issue."""
+
+    CRITICAL = "critical"
+    ERROR = "error"
+    WARNING = "warning"
+
+
 class SubscriptionReconnectionReason(StrEnum):
     """Subscription reconnection reason."""
 

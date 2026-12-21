@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 from ssl import SSLContext
 import threading
-from typing import Any, Literal
+from typing import Any
 from unittest.mock import Mock
 
 from freezegun.api import (
@@ -20,6 +20,7 @@ import pytest
 from snitun.client.access_list import AccessList
 
 from hass_nabucasa.client import CloudClient
+from hass_nabucasa.const import RepairSeverity
 from hass_nabucasa.service_discovery import (
     ServiceDiscoveryCacheData,
     ServiceDiscoveryResponse,
@@ -194,7 +195,7 @@ class MockClient(CloudClient):
         translation_key: str,
         *,
         placeholders: dict[str, str] | None = None,
-        severity: Literal["error", "warning"] = "warning",
+        severity: RepairSeverity = RepairSeverity.WARNING,
     ) -> None:
         """Create a repair issue."""
         self.mock_repairs.append(

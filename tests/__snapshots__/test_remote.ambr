@@ -330,7 +330,7 @@
       'placeholders': dict({
         'custom_domains': 'example.com',
       }),
-      'severity': 'error',
+      'severity': <RepairSeverity.ERROR: 'error'>,
       'translation_key': 'reset_bad_custom_domain_configuration',
     }),
   ])
@@ -346,7 +346,7 @@
       'placeholders': dict({
         'custom_domains': 'example.com',
       }),
-      'severity': 'warning',
+      'severity': <RepairSeverity.WARNING: 'warning'>,
       'translation_key': 'warn_bad_custom_domain_configuration',
     }),
   ])
@@ -358,7 +358,7 @@
       'placeholders': dict({
         'custom_domains': 'example.com',
       }),
-      'severity': 'warning',
+      'severity': <RepairSeverity.WARNING: 'warning'>,
       'translation_key': 'warn_bad_custom_domain_configuration',
     }),
   ])
@@ -370,7 +370,7 @@
       'placeholders': dict({
         'custom_domains': 'example.com',
       }),
-      'severity': 'warning',
+      'severity': <RepairSeverity.WARNING: 'warning'>,
       'translation_key': 'warn_bad_custom_domain_configuration',
     }),
   ])

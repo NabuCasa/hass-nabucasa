@@ -24,6 +24,7 @@ from .acme import AcmeClientError, AcmeHandler, AcmeJWSVerificationError
 from .const import (
     DISPATCH_CERTIFICATE_STATUS,
     CertificateStatus,
+    RepairSeverity,
     SubscriptionReconnectionReason,
 )
 from .instance_api import InstanceApiError, PingResult
@@ -524,7 +525,7 @@ class RemoteUI:
             placeholders={
                 "ca_file": str(self.cloud.client.remote_ssl_peer_certificate)
             },
-            severity="error",
+            severity=RepairSeverity.ERROR,
         )
 
     async def _start_tunnel(self) -> bool:
@@ -969,7 +970,7 @@ class RemoteUI:
                 identifier=f"warn_bad_custom_domain_configuration_{self._acme.expire_date.timestamp()}",
                 translation_key="warn_bad_custom_domain_configuration",
                 placeholders={"custom_domains": ",".join(bad_alias)},
-                severity="warning",
+                severity=RepairSeverity.WARNING,
             )
             return CertificateRenewalStatus.VALID
 
@@ -978,7 +979,7 @@ class RemoteUI:
             identifier=f"reset_bad_custom_domain_configuration_{self._acme.expire_date.timestamp()}",
             translation_key="reset_bad_custom_domain_configuration",
             placeholders={"custom_domains": ",".join(bad_alias)},
-            severity="error",
+            severity=RepairSeverity.ERROR,
         )
 
         await self._recreate_acme(
