@@ -65,12 +65,16 @@ def _filter_and_validate_actions(actions: dict[str, Any]) -> dict[str, str]:
     filtered = {}
     for key in VALID_ACTION_NAMES:
         if not (value := actions.get(key)):
-            raise vol.Invalid(f"Action '{key}' is missing")
+            _LOGGER.debug("Action %s is missing, using its fallback URL", key)
+            continue
 
         try:
-            vol.Url(value)
+            vol.Url()(value)  # pylint: disable=no-value-for-parameter
         except vol.Invalid as err:
-            raise vol.Invalid(f"Action '{key}' has invalid URL: {err}") from err
+            _LOGGER.warning(
+                "Action %s has an invalid URL, using its fallback URL: %s", key, err
+            )
+            continue
         filtered[key] = value
 
     return filtered
