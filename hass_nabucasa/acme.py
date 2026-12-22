@@ -625,7 +625,7 @@ class AcmeHandler:
                 except (TimeoutError, AssertionError, CloudApiError) as err:
                     self._update_status(CertificateStatus.CHALLENGE_DNS_FAILED)
                     raise AcmeNabuCasaError(
-                        "Can't set challenge token to Nabu Casa DNS!",
+                        f"Can't set challenge token to Nabu Casa DNS: {err!r}",
                     ) from err
 
                 # Wait for DNS propagation and answer challenge
@@ -666,8 +666,10 @@ class AcmeHandler:
                         await self.cloud.instance.cleanup_dns_challenge_record(
                             value=published,
                         )
-                except TimeoutError, CloudApiError:
-                    _LOGGER.error("Failed to clean up challenge from Nabu Casa DNS!")
+                except (TimeoutError, CloudApiError) as err:
+                    _LOGGER.error(
+                        "Failed to clean up challenge from Nabu Casa DNS: %r", err
+                    )
 
         # Finish validation
         self._update_status(CertificateStatus.CERTIFICATE_FINALIZING)

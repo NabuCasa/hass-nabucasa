@@ -632,10 +632,13 @@ async def test_acme_handler_issue_certificate_skips_cleanup_without_record(
         patch.object(
             cloud.instance, "cleanup_dns_challenge_record", AsyncMock()
         ) as mock_cleanup,
-        pytest.raises(AcmeNabuCasaError, match="Can't set challenge token"),
+        pytest.raises(AcmeNabuCasaError) as exc_info,
     ):
         await handler.issue_certificate()
 
+    assert str(exc_info.value) == (
+        f"Can't set challenge token to Nabu Casa DNS: {error!r}"
+    )
     mock_cleanup.assert_not_awaited()
     status_callback.assert_any_call(CertificateStatus.CHALLENGE_DNS_FAILED)
 
@@ -691,7 +694,10 @@ async def test_acme_handler_issue_certificate_cleanup_api_error(
     ):
         await handler.issue_certificate()
 
-    assert "Failed to clean up challenge from Nabu Casa DNS!" in caplog.text
+    assert (
+        f"Failed to clean up challenge from Nabu Casa DNS: {cleanup_error!r}"
+        in caplog.text
+    )
 
 
 @pytest.mark.parametrize(
