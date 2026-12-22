@@ -12,17 +12,8 @@ from .api import ApiBase, CloudApiError, api_exception_handler
 
 _LOGGER = logging.getLogger(__name__)
 
-DOMAIN_SCHEMA = vol.Schema(
-    {
-        vol.Required("domain"): str,
-        vol.Optional("alias", default=list): vol.All(
-            vol.Any(None, [str]), lambda value: value or []
-        ),
-        vol.Optional("additional_domains", default=list): vol.All(
-            vol.Any(None, [str]), lambda value: value or []
-        ),
-    },
-    extra=vol.REMOVE_EXTRA,
+PROVISION_DOMAIN_V2_SCHEMA = vol.Schema(
+    {vol.Required("domain"): str}, extra=vol.REMOVE_EXTRA
 )
 
 
@@ -63,14 +54,6 @@ class InstanceRegistrationDetails(TypedDict):
     domain: str
     email: str
     server: str
-
-
-class InstanceDomainDetails(TypedDict):
-    """Certificate names of the instance from instance API."""
-
-    additional_domains: list[str]
-    alias: list[str]
-    domain: str
 
 
 class InstanceSnitunTokenDetails(TypedDict):
@@ -148,13 +131,15 @@ class InstanceApi(ApiBase):
         )
 
     @api_exception_handler(InstanceApiError)
-    async def domain(self) -> InstanceDomainDetails:
-        """Get the certificate names without registering the instance again."""
-        details: InstanceDomainDetails = await self._call_cloud_api(
-            action="remote_access_domain",
-            schema=DOMAIN_SCHEMA,
+    async def provision_domain_v2(self, *, language: str) -> str:
+        """Get the additional v2 subdomain of the instance."""
+        details: dict[str, str] = await self._call_cloud_api(
+            method="POST",
+            action="remote_access_provision_domain_v2",
+            jsondata={"language": language},
+            schema=PROVISION_DOMAIN_V2_SCHEMA,
         )
-        return details
+        return details["domain"]
 
     @api_exception_handler(InstanceApiError)
     async def ping_targets(self) -> PingTargetsResponse:

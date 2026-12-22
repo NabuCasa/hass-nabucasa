@@ -153,14 +153,9 @@ class AcmeHandler:
         """Return the additional Nabu Casa domains of the instance."""
         return self._additional_domains
 
-    def update_domains(
-        self, *, aliases: list[str], additional_domains: list[str]
-    ) -> None:
-        """Set the names for the next certificate order.
-
-        The account and the current certificate are kept.
-        """
-        self._aliases = aliases
+    @additional_domains.setter
+    def additional_domains(self, additional_domains: list[str]) -> None:
+        """Set the additional domains for the next certificate order."""
         self._additional_domains = additional_domains
 
     @property

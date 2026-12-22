@@ -183,6 +183,8 @@ class MockClient(CloudClient):
     async def async_cloud_connection_info(self, payload) -> dict[Any, Any]:
         """Process cloud connection info message to client."""
         self.mock_connection_info.append(payload)
+        if not self.mock_return:
+            return {"language": "en"}
         return self.mock_return.pop()
 
     async def async_cloudhooks_update(self, data):
@@ -261,11 +263,6 @@ class MockAcme:
             ),
             *self.aliases,
         ]
-
-    def update_domains(self, *, aliases, additional_domains):
-        """Set the names for the next certificate order."""
-        self.aliases = aliases
-        self.additional_domains = additional_domains
 
     def set_false(self):
         """Set certificate as not valid."""

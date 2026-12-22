@@ -50,6 +50,8 @@ RENEW_AFTER_LIFETIME_RATIO = 2 / 3
 RENEWAL_GRACE_RATIO = 0.3
 RENEWAL_ESCALATION_MIN_DAYS = 7
 STOP_TIMEOUT = 10
+# Certificate names under it are Nabu Casa domains, not custom domain aliases
+NABU_CASA_DOMAIN_SUFFIX = ".nabu.casa"
 
 REPAIR_CLIENT_CERTIFICATE_ERROR = "remote_client_certificate_error"
 
@@ -176,7 +178,6 @@ class RemoteUI:
         self._snitun_server: str | None = None
         self._instance_domain: str | None = None
         self._alias: list[str] | None = None
-        self._additional_domains: list[str] | None = None
         self._reconnect_task: asyncio.Task | None = None
         self._acme_task: asyncio.Task | None = None
         self._token: SniTunToken | None = None
@@ -250,11 +251,6 @@ class RemoteUI:
     def alias(self) -> list[str] | None:
         """Return alias."""
         return self._alias
-
-    @property
-    def additional_domains(self) -> list[str] | None:
-        """Return the additional Nabu Casa domains of the instance."""
-        return self._additional_domains
 
     @property
     def is_connected(self) -> bool:
@@ -455,16 +451,10 @@ class RemoteUI:
         self._instance_domain = instance_domain
         self._snitun_server = server
         self._alias = data.get("alias", [])
-        self._additional_domains = data.get("additional_domains") or []
 
         aliases: list[str] = [*self._alias]
 
-        await self._prepare_certificate(
-            instance_domain,
-            aliases,
-            email,
-            additional_domains=[*self._additional_domains],
-        )
+        await self._prepare_certificate(instance_domain, aliases, email)
         return await self._start_tunnel()
 
     async def _prepare_certificate(
@@ -472,23 +462,18 @@ class RemoteUI:
         instance_domain: str,
         aliases: list[str],
         email: str,
-        *,
-        additional_domains: list[str],
     ) -> None:
         """Load the certificate and issue a new one if there is no valid one.
 
         A valid certificate that is due for renewal is kept, so the tunnel can
         start with it, and renewed by the certificate handler loop.
-
-        Additional domains are Nabu Casa domains of the instance, so unlike
-        aliases they skip the custom domain DNS validation.
         """
         # Set instance details for certificate
         self._acme = self._generate_acme_handler(
             domain=instance_domain,
             aliases=aliases,
             email=email,
-            additional_domains=additional_domains,
+            additional_domains=[],
         )
 
         # Load exists certificate
@@ -499,11 +484,13 @@ class RemoteUI:
         ca_domains = set(self._acme.alternative_names or [])
         if self._acme.common_name:
             ca_domains.add(self._acme.common_name)
-        # The wildcard is only added to new orders, its absence must not force one
-        ca_domains.discard(f"*.{instance_domain}")
-        # Same for additional_domains
-        ca_domains -= {
-            name for domain in additional_domains for name in (domain, f"*.{domain}")
+        # Nabu Casa names other than the instance domain, like its wildcard and
+        # the additional domains, are only known when ordering and must not
+        # force a new certificate
+        ca_domains = {
+            name
+            for name in ca_domains
+            if name == instance_domain or not name.endswith(NABU_CASA_DOMAIN_SUFFIX)
         }
 
         if not self._acme.certificate_available or (
@@ -521,12 +508,7 @@ class RemoteUI:
                     "Invalid certificate found for: (%s)",
                     ",".join(ca_domains),
                 )
-            await self._recreate_acme(
-                instance_domain,
-                aliases,
-                email,
-                additional_domains,
-            )
+            await self._recreate_acme(instance_domain, aliases, email, [])
 
         self._info_loaded.set()
 
@@ -534,6 +516,7 @@ class RemoteUI:
         await self._certificate_renewal_status(use_ari=False)
 
         if not self._acme.is_valid_certificate:
+            await self._provision_additional_domains()
             try:
                 self._update_certificate_status(CertificateStatus.INITIAL_GENERATING)
                 await self._issue_certificate()
@@ -543,7 +526,7 @@ class RemoteUI:
                         instance_domain,
                         aliases,
                         email,
-                        additional_domains,
+                        self._acme.additional_domains,
                     )
                 else:
                     _LOGGER.warning(
@@ -660,7 +643,6 @@ class RemoteUI:
         self._token = None
         self._instance_domain = None
         self._alias = None
-        self._additional_domains = None
         self._snitun_server = None
 
         self.cloud.client.dispatcher_message(const.DISPATCH_REMOTE_BACKEND_DOWN)
@@ -869,7 +851,7 @@ class RemoteUI:
                 # Renew certificate
                 try:
                     _LOGGER.debug("Renewing certificate")
-                    await self._refresh_certificate_domains()
+                    await self._provision_additional_domains()
                     self._update_certificate_status(
                         CertificateStatus.RENEWAL_GENERATING
                     )
@@ -949,8 +931,8 @@ class RemoteUI:
         """Issue a certificate, without the additional domains if they fail.
 
         A failing additional domain must not stop the instance domain and its
-        aliases from getting a certificate. The additional domains are kept for
-        the next order.
+        aliases from getting a certificate. The additional domains are
+        provisioned again before the next order.
         """
         if TYPE_CHECKING:
             assert self._acme is not None
@@ -958,63 +940,41 @@ class RemoteUI:
         try:
             await self._acme.issue_certificate()
         except (AcmeChallengeError, AcmeNabuCasaError) as err:
-            if not (additional_domains := self._acme.additional_domains):
+            if not self._acme.additional_domains:
                 raise
             _LOGGER.warning(
                 "Unable to issue a certificate with the additional domains, "
                 "retrying without them: %s",
                 err,
             )
-            aliases = self._acme.aliases
-            self._acme.update_domains(aliases=aliases, additional_domains=[])
-            try:
-                await self._acme.issue_certificate()
-            finally:
-                self._acme.update_domains(
-                    aliases=aliases, additional_domains=additional_domains
-                )
+            self._acme.additional_domains = []
+            await self._acme.issue_certificate()
 
-    async def _refresh_certificate_domains(self) -> None:
-        """Refresh the certificate names before a renewal.
-
-        The current names are kept when the domains can't be fetched, so a
-        renewal is never blocked by it.
-        """
+    async def _provision_additional_domains(self) -> None:
+        """Provision the additional domains and add them to the certificate order."""
         if TYPE_CHECKING:
             assert self._acme is not None
 
         try:
             async with asyncio.timeout(30):
-                data = await self.cloud.instance.domain()
-
-            if data["domain"] != self._acme.domain:
-                _LOGGER.info(
-                    "Instance domain change not supported, "
-                    "renewing with the current names"
+                connection_info = await self.cloud.client.async_cloud_connection_info(
+                    {}
                 )
-                return
-
-            alias = data["alias"]
-            additional_domains = data["additional_domains"]
-            aliases = [
-                custom_domain
-                for custom_domain in alias
-                if await self._custom_domain_dns_configuration_is_valid(
-                    self._acme.domain, custom_domain
+                domain = await self.cloud.instance.provision_domain_v2(
+                    language=connection_info["language"]
                 )
-            ]
         except (TimeoutError, CloudApiError) as err:
-            _LOGGER.debug("Unable to refresh the domains before renewal: %s", err)
+            # We expect a missing endpoint before/after the provisioning period
+            expected = isinstance(err, TimeoutError) or err.status == 404
+            (_LOGGER.debug if expected else _LOGGER.warning)(
+                "Unable to provision the additional domains: %s", err
+            )
             return
         except Exception:  # pylint: disable=broad-except
-            _LOGGER.exception("Unexpected error refreshing the domains before renewal")
+            _LOGGER.exception("Unexpected error provisioning the additional domains")
             return
 
-        self._alias = alias
-        self._additional_domains = additional_domains
-        self._acme.update_domains(
-            aliases=aliases, additional_domains=additional_domains
-        )
+        self._acme.additional_domains = [domain]
 
     async def _renewal_time(self, *, use_ari: bool) -> datetime:
         """Return when the certificate should be renewed.
