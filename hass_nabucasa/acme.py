@@ -24,6 +24,7 @@ import josepy as jose
 import OpenSSL
 from requests.exceptions import RequestException
 
+from .api import CloudApiError
 from .const import CertificateStatus
 from .utils import seconds_as_dhms, utcnow
 
@@ -643,11 +644,11 @@ class AcmeHandler:
                         )
                     published = challenge.validation
                     self._update_status(CertificateStatus.CHALLENGE_DNS_UPDATED)
-                except TimeoutError, AssertionError:
+                except (TimeoutError, AssertionError, CloudApiError) as err:
                     self._update_status(CertificateStatus.CHALLENGE_DNS_FAILED)
                     raise AcmeNabuCasaError(
-                        "Can't set challenge token to NabuCasa DNS!",
-                    ) from None
+                        f"Can't set challenge token to Nabu Casa DNS: {err!r}",
+                    ) from err
 
                 # Wait for DNS propagation and answer challenge
                 self._update_status(CertificateStatus.CHALLENGE_DNS_PROPAGATING)
@@ -687,8 +688,10 @@ class AcmeHandler:
                         await self.cloud.instance.cleanup_dns_challenge_record(
                             value=published,
                         )
-                except TimeoutError:
-                    _LOGGER.error("Failed to clean up challenge from NabuCasa DNS!")
+                except (TimeoutError, CloudApiError) as err:
+                    _LOGGER.error(
+                        "Failed to clean up challenge from Nabu Casa DNS: %r", err
+                    )
 
         # Finish validation
         self._update_status(CertificateStatus.CERTIFICATE_FINALIZING)
