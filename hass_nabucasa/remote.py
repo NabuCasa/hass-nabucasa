@@ -938,8 +938,8 @@ class RemoteUI:
                 )
         except (TimeoutError, CloudApiError) as err:
             # We expect a missing endpoint before/after the provisioning period
-            expected = isinstance(err, TimeoutError) or err.status == 404
-            (_LOGGER.debug if expected else _LOGGER.warning)(
+            not_found = isinstance(err, CloudApiError) and err.status == 404
+            (_LOGGER.debug if not_found else _LOGGER.warning)(
                 "Unable to provision the additional domains: %s", err
             )
             return

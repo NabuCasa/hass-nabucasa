@@ -3004,7 +3004,7 @@ async def test_provision_additional_domains(
             logging.WARNING,
         ),
         (InstanceApiError("Can't connect"), logging.WARNING),
-        (TimeoutError(), logging.DEBUG),
+        (TimeoutError(), logging.WARNING),
     ],
     ids=["not_found", "server_error", "non_retryable_error", "no_status", "timeout"],
 )
