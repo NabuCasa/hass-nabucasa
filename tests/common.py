@@ -183,6 +183,8 @@ class MockClient(CloudClient):
     async def async_cloud_connection_info(self, payload) -> dict[Any, Any]:
         """Process cloud connection info message to client."""
         self.mock_connection_info.append(payload)
+        if not self.mock_return:
+            return {"language": "en"}
         return self.mock_return.pop()
 
     async def async_cloudhooks_update(self, data):
@@ -246,12 +248,21 @@ class MockAcme:
 
         self.domain = None
         self.aliases = []
+        self.additional_domains = []
         self.email = "test@nabucasa.inc"
 
     @property
     def domains(self):
         """Return all domains."""
-        return [self.domain, *self.aliases]
+        return [
+            self.domain,
+            *(
+                name
+                for domain in self.additional_domains
+                for name in (domain, f"*.{domain}")
+            ),
+            *self.aliases,
+        ]
 
     def set_false(self):
         """Set certificate as not valid."""
@@ -318,6 +329,7 @@ class MockAcme:
         self.init_args = args
         self.init_kwargs = kwargs
         _, self.domain, self.aliases, *_ = args
+        self.additional_domains = []
         return self
 
 

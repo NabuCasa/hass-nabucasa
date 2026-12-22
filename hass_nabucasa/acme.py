@@ -119,6 +119,7 @@ class AcmeHandler:
 
         self._domain = domain
         self._aliases = aliases
+        self._additional_domains: list[str] = []
         self._email = email
         self._status_callback = status_callback
 
@@ -147,9 +148,28 @@ class AcmeHandler:
         return self._aliases
 
     @property
+    def additional_domains(self) -> list[str]:
+        """Return the additional Nabu Casa domains of the instance."""
+        return self._additional_domains
+
+    @additional_domains.setter
+    def additional_domains(self, additional_domains: list[str]) -> None:
+        """Set the additional domains for the next certificate order."""
+        self._additional_domains = additional_domains
+
+    @property
     def domains(self) -> list[str]:
         """Return the domains."""
-        return [self._domain, f"*.{self._domain}", *self._aliases]
+        return [
+            self._domain,
+            f"*.{self._domain}",
+            *(
+                name
+                for domain in self._additional_domains
+                for name in (domain, f"*.{domain}")
+            ),
+            *self._aliases,
+        ]
 
     @property
     def path_account_key(self) -> Path:

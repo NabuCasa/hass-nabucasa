@@ -6,10 +6,15 @@ import logging
 from typing import Literal, NotRequired, TypedDict
 
 from aiohttp import hdrs
+import voluptuous as vol
 
 from .api import ApiBase, CloudApiError, api_exception_handler
 
 _LOGGER = logging.getLogger(__name__)
+
+PROVISION_DOMAIN_V2_SCHEMA = vol.Schema(
+    {vol.Required("domain"): str}, extra=vol.REMOVE_EXTRA
+)
 
 
 class InstanceApiError(CloudApiError):
@@ -123,6 +128,17 @@ class InstanceApi(ApiBase):
             action="remote_access_dns_challenge_set",
             jsondata={"txt": value},
         )
+
+    @api_exception_handler(InstanceApiError)
+    async def provision_domain_v2(self, *, language: str) -> str:
+        """Get the additional v2 subdomain of the instance."""
+        details: dict[str, str] = await self._call_cloud_api(
+            method="POST",
+            action="remote_access_provision_domain_v2",
+            jsondata={"language": language},
+            schema=PROVISION_DOMAIN_V2_SCHEMA,
+        )
+        return details["domain"]
 
     @api_exception_handler(InstanceApiError)
     async def ping_targets(self) -> PingTargetsResponse:

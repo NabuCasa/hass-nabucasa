@@ -20,7 +20,14 @@ from snitun.utils.aiohttp_client import SniTunClientAioHttp
 
 from . import const, utils
 from .accounts_api import AccountsApiError
-from .acme import AcmeClientError, AcmeHandler, AcmeJWSVerificationError
+from .acme import (
+    AcmeChallengeError,
+    AcmeClientError,
+    AcmeHandler,
+    AcmeJWSVerificationError,
+    AcmeNabuCasaError,
+)
+from .api import CloudApiError
 from .const import (
     DISPATCH_CERTIFICATE_STATUS,
     CertificateStatus,
@@ -460,8 +467,15 @@ class RemoteUI:
         ca_domains = set(self._acme.alternative_names or [])
         if self._acme.common_name:
             ca_domains.add(self._acme.common_name)
-        # The wildcard is only added to new orders, its absence must not force one
-        ca_domains.discard(f"*.{instance_domain}")
+        # Names in the zone of the instance domain, like its wildcard and the
+        # additional domains, are only known when ordering and must not force
+        # a new certificate
+        zone = instance_domain.split(".", 1)[-1]
+        ca_domains = {
+            name
+            for name in ca_domains
+            if name == instance_domain or not name.endswith(f".{zone}")
+        }
 
         if not self._acme.certificate_available or (
             ca_domains and ca_domains != {instance_domain, *aliases}
@@ -486,9 +500,10 @@ class RemoteUI:
         await self._certificate_renewal_status(use_ari=False)
 
         if not self._acme.is_valid_certificate:
+            await self._provision_additional_domains()
             try:
                 self._update_certificate_status(CertificateStatus.INITIAL_GENERATING)
-                await self._acme.issue_certificate()
+                await self._issue_certificate()
             except (AcmeJWSVerificationError, AcmeClientError) as err:
                 if isinstance(err, AcmeJWSVerificationError):
                     await self._recreate_acme(instance_domain, aliases, email)
@@ -812,10 +827,11 @@ class RemoteUI:
                 # Renew certificate
                 try:
                     _LOGGER.debug("Renewing certificate")
+                    await self._provision_additional_domains()
                     self._update_certificate_status(
                         CertificateStatus.RENEWAL_GENERATING
                     )
-                    await self._acme.issue_certificate()
+                    await self._issue_certificate()
                     self._update_certificate_status(CertificateStatus.RENEWAL_LOADED)
                     if await self._reload_certificate():
                         self._update_certificate_status(CertificateStatus.READY)
@@ -883,6 +899,55 @@ class RemoteUI:
         return f"_acme-challenge.{instance_domain}" in await self._check_cname(
             f"_acme-challenge.{custom_domain}",
         )
+
+    async def _issue_certificate(self) -> None:
+        """Issue a certificate, without the additional domains if they fail.
+
+        A failing additional domain must not stop the instance domain and its
+        aliases from getting a certificate. The additional domains are
+        provisioned again before the next order.
+        """
+        if TYPE_CHECKING:
+            assert self._acme is not None
+
+        try:
+            await self._acme.issue_certificate()
+        except (AcmeChallengeError, AcmeNabuCasaError) as err:
+            if not self._acme.additional_domains:
+                raise
+            _LOGGER.warning(
+                "Unable to issue a certificate with the additional domains, "
+                "retrying without them: %s",
+                err,
+            )
+            self._acme.additional_domains = []
+            await self._acme.issue_certificate()
+
+    async def _provision_additional_domains(self) -> None:
+        """Provision the additional domains and add them to the certificate order."""
+        if TYPE_CHECKING:
+            assert self._acme is not None
+
+        try:
+            async with asyncio.timeout(30):
+                connection_info = await self.cloud.client.async_cloud_connection_info(
+                    {}
+                )
+                domain = await self.cloud.instance.provision_domain_v2(
+                    language=connection_info["language"]
+                )
+        except (TimeoutError, CloudApiError) as err:
+            # We expect a missing endpoint before/after the provisioning period
+            not_found = isinstance(err, CloudApiError) and err.status == 404
+            (_LOGGER.debug if not_found else _LOGGER.warning)(
+                "Unable to provision the additional domains: %s", err
+            )
+            return
+        except Exception:  # pylint: disable=broad-except
+            _LOGGER.exception("Unexpected error provisioning the additional domains")
+            return
+
+        self._acme.additional_domains = [domain]
 
     async def _renewal_time(self, *, use_ari: bool) -> datetime:
         """Return when the certificate should be renewed.

@@ -354,3 +354,56 @@ async def test_register_without_ping_result(
     ]
     assert len(register_calls) == 1
     assert register_calls[0][2] is None
+
+
+async def test_provision_domain_v2(
+    aioclient_mock: AiohttpClientMocker,
+    cloud: Cloud,
+):
+    """Test the domain v2 endpoint sends the language and returns the domain."""
+    aioclient_mock.post(
+        f"https://{cloud.api_server}/instance/provision_domain_v2",
+        json={"domain": "word-word.ui.nabu.casa", "other": "ignored"},
+    )
+
+    assert (
+        await cloud.instance.provision_domain_v2(language="nl")
+        == "word-word.ui.nabu.casa"
+    )
+    method, _, data, _ = aioclient_mock.mock_calls[-1]
+    assert method == "POST"
+    assert data == {"language": "nl"}
+
+
+async def test_provision_domain_v2_not_registered(
+    aioclient_mock: AiohttpClientMocker,
+    cloud: Cloud,
+):
+    """Test the domain v2 endpoint raises when the instance isn't registered."""
+    aioclient_mock.post(
+        f"https://{cloud.api_server}/instance/provision_domain_v2",
+        status=404,
+        json={"message": "Instance is not registered"},
+    )
+
+    with pytest.raises(InstanceApiError):
+        await cloud.instance.provision_domain_v2(language="en")
+
+
+@pytest.mark.parametrize(
+    "details",
+    [{}, {"domain": None}, {"domain": ["word-word.ui.nabu.casa"]}],
+    ids=["missing_domain", "null_domain", "domain_not_string"],
+)
+async def test_provision_domain_v2_invalid_response(
+    aioclient_mock: AiohttpClientMocker,
+    cloud: Cloud,
+    details: dict[str, Any],
+):
+    """Test the domain v2 endpoint raises on an invalid response."""
+    aioclient_mock.post(
+        f"https://{cloud.api_server}/instance/provision_domain_v2", json=details
+    )
+
+    with pytest.raises(InstanceApiError, match="Invalid response"):
+        await cloud.instance.provision_domain_v2(language="en")

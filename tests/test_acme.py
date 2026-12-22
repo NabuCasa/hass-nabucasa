@@ -90,6 +90,38 @@ def test_acme_handler_generate_csr_domains(cloud: Cloud) -> None:
     )
 
 
+def test_acme_handler_generate_csr_additional_domains(cloud: Cloud) -> None:
+    """Test _generate_csr adds each additional domain with its wildcard."""
+    handler = AcmeHandler(
+        cloud, "test.example.com", ["alias.example.com"], "test@example.com", Mock()
+    )
+    account_jwk = handler._account_jwk = Mock()
+    certificate = handler._x509 = Mock()
+
+    assert handler.additional_domains == []
+    handler.additional_domains = ["new.example.com"]
+
+    with (
+        patch("pathlib.Path.exists", return_value=True),
+        patch("pathlib.Path.read_bytes", return_value=b"key"),
+        patch("hass_nabucasa.acme.crypto_util.make_csr") as mock_make_csr,
+    ):
+        handler._generate_csr()
+
+    mock_make_csr.assert_called_once_with(
+        b"key",
+        [
+            "test.example.com",
+            "*.test.example.com",
+            "new.example.com",
+            "*.new.example.com",
+            "alias.example.com",
+        ],
+    )
+    assert handler._account_jwk is account_jwk
+    assert handler._x509 is certificate
+
+
 def test_acme_handler_create_client_jws_error_existing_registration(
     cloud: Cloud,
 ) -> None:
