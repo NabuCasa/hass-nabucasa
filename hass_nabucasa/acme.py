@@ -107,8 +107,6 @@ class AcmeHandler:
         aliases: list[str],
         email: str,
         status_callback: Callable[[CertificateStatus], None],
-        *,
-        additional_domains: list[str],
     ) -> None:
         """Initialize local ACME Handler."""
         self.cloud = cloud
@@ -121,7 +119,7 @@ class AcmeHandler:
 
         self._domain = domain
         self._aliases = aliases
-        self._additional_domains = additional_domains
+        self._additional_domains: list[str] = []
         self._email = email
         self._status_callback = status_callback
 

@@ -1196,12 +1196,7 @@ async def test_acme_client_new_order_errors(
     with patch(
         "hass_nabucasa.remote.AcmeHandler",
         return_value=_MockAcme(
-            cloud,
-            "test.dui.nabu.casa",
-            [],
-            "test@nabucasa.inc",
-            Mock(),
-            additional_domains=[],
+            cloud, "test.dui.nabu.casa", [], "test@nabucasa.inc", Mock()
         ),
     ):
         assert cloud.remote._certificate_status is None
@@ -1311,12 +1306,7 @@ async def test_acme_client_create_client_jws_errors(
     with patch(
         "hass_nabucasa.remote.AcmeHandler",
         return_value=_MockAcme(
-            cloud,
-            "test.dui.nabu.casa",
-            [],
-            "test@nabucasa.inc",
-            Mock(),
-            additional_domains=[],
+            cloud, "test.dui.nabu.casa", [], "test@nabucasa.inc", Mock()
         ),
     ):
         assert cloud.remote._certificate_status is None
@@ -1415,7 +1405,7 @@ async def test_recreate_acme_calls_reset_when_acme_exists(cloud: Cloud) -> None:
     mock_acme = MockAcme()
     cloud.remote._acme = mock_acme
 
-    await cloud.remote._recreate_acme("new.example.com", [], "new@example.com", [])
+    await cloud.remote._recreate_acme("new.example.com", [], "new@example.com")
 
     assert mock_acme.call_reset is True
     assert cloud.remote._acme is not mock_acme
@@ -1426,7 +1416,7 @@ async def test_recreate_acme_with_certificate_available(cloud: Cloud) -> None:
     mock_acme = MockAcme()
     cloud.remote._acme = mock_acme
 
-    await cloud.remote._recreate_acme("new.example.com", [], "new@example.com", [])
+    await cloud.remote._recreate_acme("new.example.com", [], "new@example.com")
 
     assert mock_acme.call_reset is True
     assert cloud.remote._acme is not mock_acme
@@ -1438,7 +1428,7 @@ async def test_recreate_acme_without_certificate_available(cloud: Cloud) -> None
     mock_acme.common_name = None
     cloud.remote._acme = mock_acme
 
-    await cloud.remote._recreate_acme("new.example.com", [], "new@example.com", [])
+    await cloud.remote._recreate_acme("new.example.com", [], "new@example.com")
 
     assert mock_acme.call_reset is True
     assert cloud.remote._acme is not mock_acme
@@ -1450,7 +1440,7 @@ async def test_recreate_acme_with_error_status(cloud: Cloud) -> None:
     cloud.remote._acme = mock_acme
     cloud.remote._certificate_status = CertificateStatus.ERROR
 
-    await cloud.remote._recreate_acme("new.example.com", [], "new@example.com", [])
+    await cloud.remote._recreate_acme("new.example.com", [], "new@example.com")
 
     assert mock_acme.call_reset is True
     assert cloud.remote._acme is not mock_acme
@@ -1460,7 +1450,7 @@ async def test_recreate_acme_when_no_acme_exists(cloud: Cloud) -> None:
     """Test _recreate_acme behavior when no ACME handler exists."""
     cloud.remote._acme = None
 
-    await cloud.remote._recreate_acme("test.example.com", [], "test@example.com", [])
+    await cloud.remote._recreate_acme("test.example.com", [], "test@example.com")
 
     assert cloud.remote._acme is not None
 
@@ -1713,7 +1703,6 @@ async def test_load_backend_additional_domains_certificate(
     await asyncio.sleep(0.1)
 
     assert valid_acme_mock.call_reset is recreated
-    assert valid_acme_mock.init_kwargs["additional_domains"] == []
     # Only a new certificate fetches the additional domain
     assert mock_provision_domain_v2.await_count == int(recreated)
     assert not any(
@@ -1785,12 +1774,7 @@ async def test_certificate_network_error_handling(
         patch(
             "hass_nabucasa.remote.AcmeHandler",
             return_value=_MockAcme(
-                cloud,
-                "test.dui.nabu.casa",
-                [],
-                "test@nabucasa.inc",
-                Mock(),
-                additional_domains=[],
+                cloud, "test.dui.nabu.casa", [], "test@nabucasa.inc", Mock()
             ),
         ),
         patch("hass_nabucasa.utils.jitter", return_value=0),

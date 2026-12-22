@@ -337,7 +337,6 @@ class RemoteUI:
         domain: str,
         aliases: list[str],
         email: str,
-        additional_domains: list[str],
     ) -> AcmeHandler:
         """Generate a new ACME handler."""
         return AcmeHandler(
@@ -346,24 +345,14 @@ class RemoteUI:
             aliases,
             email,
             status_callback=self._update_certificate_status,
-            additional_domains=additional_domains,
         )
 
-    async def _recreate_acme(
-        self,
-        domain: str,
-        aliases: list[str],
-        email: str,
-        additional_domains: list[str],
-    ) -> None:
+    async def _recreate_acme(self, domain: str, aliases: list[str], email: str) -> None:
         """Recreate the acme client."""
         if self._acme:
             await self._acme.reset_acme()
         self._acme = self._generate_acme_handler(
-            domain=domain,
-            aliases=aliases,
-            email=email,
-            additional_domains=additional_domains,
+            domain=domain, aliases=aliases, email=email
         )
 
     async def _fetch_ping_results(self) -> list[PingResult] | None:
@@ -458,10 +447,7 @@ class RemoteUI:
         return await self._start_tunnel()
 
     async def _prepare_certificate(
-        self,
-        instance_domain: str,
-        aliases: list[str],
-        email: str,
+        self, instance_domain: str, aliases: list[str], email: str
     ) -> None:
         """Load the certificate and issue a new one if there is no valid one.
 
@@ -473,7 +459,6 @@ class RemoteUI:
             domain=instance_domain,
             aliases=aliases,
             email=email,
-            additional_domains=[],
         )
 
         # Load exists certificate
@@ -508,7 +493,7 @@ class RemoteUI:
                     "Invalid certificate found for: (%s)",
                     ",".join(ca_domains),
                 )
-            await self._recreate_acme(instance_domain, aliases, email, [])
+            await self._recreate_acme(instance_domain, aliases, email)
 
         self._info_loaded.set()
 
@@ -522,12 +507,7 @@ class RemoteUI:
                 await self._issue_certificate()
             except (AcmeJWSVerificationError, AcmeClientError) as err:
                 if isinstance(err, AcmeJWSVerificationError):
-                    await self._recreate_acme(
-                        instance_domain,
-                        aliases,
-                        email,
-                        self._acme.additional_domains,
-                    )
+                    await self._recreate_acme(instance_domain, aliases, email)
                 else:
                     _LOGGER.warning(
                         "Failed to issue certificate for %s: %s",
@@ -592,10 +572,7 @@ class RemoteUI:
                     const.MESSAGE_LOAD_CERTIFICATE_FAILURE,
                 )
                 await self._recreate_acme(
-                    self._acme.domain,
-                    self._acme.aliases,
-                    self._acme.email,
-                    self._acme.additional_domains,
+                    self._acme.domain, self._acme.aliases, self._acme.email
                 )
             self._update_certificate_status(CertificateStatus.SSL_CONTEXT_ERROR)
             return False
@@ -866,10 +843,7 @@ class RemoteUI:
                     )
                     self._update_certificate_status(CertificateStatus.RENEWAL_FAILED)
                     await self._recreate_acme(
-                        self._acme.domain,
-                        self._acme.aliases,
-                        self._acme.email,
-                        self._acme.additional_domains,
+                        self._acme.domain, self._acme.aliases, self._acme.email
                     )
                     await self._recreate_backend()
                 except AcmeClientError as err:
@@ -1078,7 +1052,6 @@ class RemoteUI:
             self._acme.domain,
             [alias for alias in self._acme.aliases if alias not in bad_alias],
             self._acme.email,
-            additional_domains=self._acme.additional_domains,
         )
         return CertificateRenewalStatus.RENEWAL_OVERDUE
 

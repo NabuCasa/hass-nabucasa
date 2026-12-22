@@ -329,7 +329,7 @@ class MockAcme:
         self.init_args = args
         self.init_kwargs = kwargs
         _, self.domain, self.aliases, *_ = args
-        self.additional_domains = kwargs.get("additional_domains") or []
+        self.additional_domains = []
         return self
 
 
