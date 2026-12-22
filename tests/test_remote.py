@@ -1659,30 +1659,32 @@ async def test_load_backend_issues_without_unavailable_additional_domain(
 @pytest.mark.parametrize(
     ("alternative_names", "recreated"),
     [
-        (["test.dui.nabu.casa", "new.ui.nabu.casa", "*.new.ui.nabu.casa"], False),
+        (["test.dui.nabu.casa", "new.dui.nabu.casa", "*.new.dui.nabu.casa"], False),
         (
             [
                 "test.dui.nabu.casa",
                 "*.test.dui.nabu.casa",
-                "new.ui.nabu.casa",
-                "*.new.ui.nabu.casa",
+                "new.dui.nabu.casa",
+                "*.new.dui.nabu.casa",
             ],
             False,
         ),
         (["test.dui.nabu.casa"], False),
-        (["test.dui.nabu.casa", "new.ui.nabu.casa"], False),
-        (["test.dui.nabu.casa", "*.new.ui.nabu.casa"], False),
+        (["test.dui.nabu.casa", "new.dui.nabu.casa"], False),
+        (["test.dui.nabu.casa", "*.new.dui.nabu.casa"], False),
         (
             [
                 "test.dui.nabu.casa",
-                "new.ui.nabu.casa",
-                "*.new.ui.nabu.casa",
-                "old.ui.nabu.casa",
+                "new.dui.nabu.casa",
+                "*.new.dui.nabu.casa",
+                "old.dui.nabu.casa",
             ],
             False,
         ),
-        (["test.dui.nabu.casa", "new.ui.nabu.casa", "old-alias.com"], True),
-        (["new.ui.nabu.casa", "*.new.ui.nabu.casa"], True),
+        (["test.dui.nabu.casa", "new.dui.nabu.casa", "old-alias.com"], True),
+        (["new.dui.nabu.casa", "*.new.dui.nabu.casa"], True),
+        # A name in another zone is not an additional domain of this instance
+        (["test.dui.nabu.casa", "new.ui.nabu.casa", "*.new.ui.nabu.casa"], True),
     ],
 )
 async def test_load_backend_additional_domains_certificate(
@@ -1694,7 +1696,7 @@ async def test_load_backend_additional_domains_certificate(
     alternative_names: list[str],
     recreated: bool,
 ) -> None:
-    """Test Nabu Casa names other than the instance domain keep the certificate."""
+    """Test other names in the instance domain zone keep the certificate."""
     _register_instance(cloud, aioclient_mock)
     valid_acme_mock.common_name = alternative_names[0]
     valid_acme_mock.alternative_names = alternative_names

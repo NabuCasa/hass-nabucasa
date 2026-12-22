@@ -50,8 +50,6 @@ RENEW_AFTER_LIFETIME_RATIO = 2 / 3
 RENEWAL_GRACE_RATIO = 0.3
 RENEWAL_ESCALATION_MIN_DAYS = 7
 STOP_TIMEOUT = 10
-# Certificate names under it are Nabu Casa domains, not custom domain aliases
-NABU_CASA_DOMAIN_SUFFIX = ".nabu.casa"
 
 REPAIR_CLIENT_CERTIFICATE_ERROR = "remote_client_certificate_error"
 
@@ -469,13 +467,14 @@ class RemoteUI:
         ca_domains = set(self._acme.alternative_names or [])
         if self._acme.common_name:
             ca_domains.add(self._acme.common_name)
-        # Nabu Casa names other than the instance domain, like its wildcard and
-        # the additional domains, are only known when ordering and must not
-        # force a new certificate
+        # Names in the zone of the instance domain, like its wildcard and the
+        # additional domains, are only known when ordering and must not force
+        # a new certificate
+        zone = instance_domain.split(".", 1)[-1]
         ca_domains = {
             name
             for name in ca_domains
-            if name == instance_domain or not name.endswith(NABU_CASA_DOMAIN_SUFFIX)
+            if name == instance_domain or not name.endswith(f".{zone}")
         }
 
         if not self._acme.certificate_available or (
