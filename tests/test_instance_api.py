@@ -367,8 +367,7 @@ async def test_provision_domain(
     )
 
     assert (
-        await cloud.instance.provision_domain(language="nl")
-        == "word-word.ui.nabu.casa"
+        await cloud.instance.provision_domain(language="nl") == "word-word.ui.nabu.casa"
     )
     method, _, data, _ = aioclient_mock.mock_calls[-1]
     assert method == "POST"
