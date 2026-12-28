@@ -933,7 +933,7 @@ class RemoteUI:
                 connection_info = await self.cloud.client.async_cloud_connection_info(
                     {}
                 )
-                domain = await self.cloud.instance.provision_domain_v2(
+                domain = await self.cloud.instance.provision_domain(
                     language=connection_info["language"]
                 )
         except (TimeoutError, CloudApiError) as err:
