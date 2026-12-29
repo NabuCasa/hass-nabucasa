@@ -642,6 +642,62 @@ async def test_invalid_action_name_in_response(
     assert_snapshot_with_logs(result, caplog, snapshot)
 
 
+@pytest.mark.parametrize(
+    "other_action_url",
+    [None, "", "not a url"],
+    ids=["missing", "empty", "invalid-url"],
+)
+async def test_missing_or_invalid_action_uses_fallback(
+    aioclient_mock: AiohttpClientMocker,
+    cloud: Cloud,
+    caplog: pytest.LogCaptureFixture,
+    other_action_url: str | None,
+):
+    """Test that only a missing or invalid action uses its fallback URL."""
+    actions = {**BASE_EXPECTED_RESULT["actions"]}
+    if other_action_url is not None:
+        actions["other_action"] = other_action_url
+    aioclient_mock.get(
+        f"https://{cloud.api_server}/.well-known/service-discovery",
+        json={**BASE_EXPECTED_RESULT, "actions": actions},
+    )
+    cloud.service_discovery._fallback_actions = {
+        "other_action": "https://example.com/other/fallback"
+    }
+
+    with patch(
+        "hass_nabucasa.service_discovery.VALID_ACTION_NAMES",
+        frozenset({"test_api_action", "other_action"}),
+    ):
+        await cloud.service_discovery._load_service_discovery_data()
+
+        assert (
+            cloud.service_discovery.action_url("test_api_action", param="test")
+            == "https://example.com/test/test/action"
+        )
+        assert (
+            cloud.service_discovery.action_url("other_action")  # type: ignore[arg-type]
+            == "https://example.com/other/fallback"
+        )
+    assert "other_action" in caplog.text
+
+
+async def test_actions_not_a_dictionary(
+    aioclient_mock: AiohttpClientMocker,
+    cloud: Cloud,
+):
+    """Test that a response without an actions dictionary is rejected."""
+    aioclient_mock.get(
+        f"https://{cloud.api_server}/.well-known/service-discovery",
+        json={**BASE_EXPECTED_RESULT, "actions": ["test_api_action"]},
+    )
+
+    with pytest.raises(
+        ServiceDiscoveryError, match=re.escape("actions must be a dictionary")
+    ):
+        await cloud.service_discovery._fetch_well_known_service_discovery()
+
+
 async def test_concurrent_cache_load_uses_lock(
     aioclient_mock: AiohttpClientMocker,
     cloud: Cloud,
