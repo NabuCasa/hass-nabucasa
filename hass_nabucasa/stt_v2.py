@@ -158,8 +158,13 @@ class SpeechToTextV2:
         bit_rate: int,
         sample_rate: int,
         channel: int,
+        vad_sensitivity: str | None = None,
     ) -> STTResponse:
         """Run a transcription session on the persistent connection.
+
+        vad_sensitivity is how quickly the service detects the end of speech:
+        aggressive, default or relaxed. The service uses its default for an
+        unknown value.
 
         Reconnects automatically when the connection was closed in between.
         """
@@ -181,6 +186,7 @@ class SpeechToTextV2:
                     bit_rate=bit_rate,
                     sample_rate=sample_rate,
                     channel=channel,
+                    vad_sensitivity=vad_sensitivity,
                     stream=stream,
                 )
             except aiohttp.ClientError as err:
@@ -284,6 +290,7 @@ class SpeechToTextV2:
         bit_rate: int,
         sample_rate: int,
         channel: int,
+        vad_sensitivity: str | None,
         stream: AsyncIterable[bytes],
     ) -> str | None:
         """Execute the send/receive session protocol.
@@ -293,6 +300,10 @@ class SpeechToTextV2:
         """
         assert self._ws is not None
 
+        options: dict[str, Any] = {"endpointing": True}
+        if vad_sensitivity is not None:
+            options["vad_sensitivity"] = vad_sensitivity
+
         await self._ws.send_json(
             {
                 "language": language,
@@ -301,7 +312,7 @@ class SpeechToTextV2:
                 "bit_rate": bit_rate,
                 "sample_rate": sample_rate,
                 "channel": channel,
-                "options": {"endpointing": True},
+                "options": options,
             }
         )
 
