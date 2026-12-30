@@ -163,6 +163,32 @@ async def test_process_stt(stt: SpeechToTextV2) -> None:
     await stt.disconnect()
 
 
+async def test_process_stt_vad_sensitivity(stt: SpeechToTextV2) -> None:
+    """Test that the VAD sensitivity is sent to the service."""
+    websocket = MockWebSocket(
+        [text_message({"type": "session_ended", "reason": "finished"})]
+    )
+    connect_returns(stt, websocket)
+
+    await stt.process_stt(
+        stream=audio_stream(b"\x01\x02"),
+        language="en-US",
+        audio_format="wav",
+        codec="pcm",
+        bit_rate=16,
+        sample_rate=16000,
+        channel=1,
+        vad_sensitivity="relaxed",
+    )
+
+    assert websocket.sent_json[0]["options"] == {
+        "endpointing": True,
+        "vad_sensitivity": "relaxed",
+    }
+
+    await stt.disconnect()
+
+
 async def test_process_stt_without_speech(stt: SpeechToTextV2) -> None:
     """Test that a session without a transcript is not a success."""
     connect_returns(
